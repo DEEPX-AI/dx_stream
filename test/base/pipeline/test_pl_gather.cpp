@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // PL-F — dxgather merge correctness verification
 // 2x appsrc → dxgather (sink_0, sink_1) → appsink
 // Inject different object meta from each source → verify merge in output

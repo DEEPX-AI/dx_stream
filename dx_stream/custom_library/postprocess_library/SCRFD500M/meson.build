@@ -1,4 +1,4 @@
-project('postprocess_scrfd500m', 'cpp', version : '1.0.0', license : 'LGPL', default_options: ['cpp_std=c++14'])
+project('postprocess_scrfd500m', 'cpp', version : '1.0.0', license : 'Proprietary', default_options: ['cpp_std=c++14'])
 
 gst_dep = dependency('gstreamer-1.0', version : '>=1.16.3',
     required : true, fallback : ['gstreamer', 'gst_dep'])

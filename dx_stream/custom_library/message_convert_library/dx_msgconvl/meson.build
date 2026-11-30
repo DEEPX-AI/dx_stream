@@ -1,4 +1,4 @@
-project('dx_stream_dx_msgconvl', 'cpp', version : '1.0.0', license : 'LGPL', default_options: ['cpp_std=c++14'])
+project('dx_stream_dx_msgconvl', 'cpp', version : '1.0.0', license : 'Proprietary', default_options: ['cpp_std=c++14'])
 
 opencv_dep = dependency('opencv4', required: true)
 json_glib_dep = dependency('json-glib-1.0', version : '>= 1.0')

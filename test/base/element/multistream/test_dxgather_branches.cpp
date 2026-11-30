@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 5 — dxgather 3-branch merge correctness
 // A11: box/face_box/label/confidence/track_id from different branches merge via meta_id
 // Tests frame_meta_merge + merge_object_meta field-level correctness

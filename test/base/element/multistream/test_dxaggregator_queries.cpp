@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 7 — dxinputselector / dxgather query contract tests
 // Core: Both are GstAggregator subclasses with custom src_query overrides.
 // - dxinputselector adds max_queue_size * frame_duration to LATENCY

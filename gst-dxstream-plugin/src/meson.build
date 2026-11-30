@@ -1,10 +1,11 @@
 common_args = [
   '-DPACKAGE_VERSION="' + project_version + '"',
   '-DPACKAGE="gst-dxstream"',
-  '-DGST_LICENSE="LGPL"',
+  '-DGST_LICENSE="Proprietary"',
   '-DGST_PACKAGE_NAME="GStreamer DEEPX DX-Stream Plugins"',
   '-DGST_PACKAGE_ORIGIN="https://github.com/DEEPX-AI/dx_stream"',
-  '-DDX_BUILDING'
+  '-DDX_BUILDING',
+  '-DEIGEN_MPL2_ONLY'
 ]
 
 # Add feature flags

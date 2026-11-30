@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // P2.3 — dxscale contract tests (rewritten)
 // Core: dxscale is a kernel-based video resizer. Output resolution set by width/height properties.
 // Same size → gst_copy_video_frame (meta copy skip), resize → kernel + meta copy.

@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 7 — dxoutputselector event classification tests
 // Core: Direct GstElement subclass. Must correctly classify events into
 // L1A (drop), L1B (broadcast), L2 (route by stream-id), and upstream wrapping.

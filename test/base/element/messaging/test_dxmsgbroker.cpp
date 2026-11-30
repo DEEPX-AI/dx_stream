@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // P5.2 — dxmsgbroker contract tests (lifecycle only)
 // Core: Inherits GstBaseSink. Selects MQTT/Kafka via broker-name.
 // Attempts connect in start(). No external broker, so only verifies up to connect failure.

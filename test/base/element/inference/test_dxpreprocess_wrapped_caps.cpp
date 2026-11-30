@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 3 — dxpreprocess wrapped CAPS event handling
 // B15: wrapped CAPS re-push → per-stream video_info registered, event forwarded
 // Tests wrapped event path in multi-stream scenarios.

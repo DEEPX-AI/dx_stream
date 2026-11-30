@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // P2.2 — dxconvert contract tests (rewritten)
 // Core: dxconvert is a kernel-based color format converter (RGB<->BGR<->I420<->NV12).
 // Same format → passthrough, different format → kernel transform + meta copy.

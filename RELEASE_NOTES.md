@@ -1,9 +1,10 @@
 # RELEASE_NOTES
 
-## DX-STREAM v3.2.1 / 2026-11-19
+## DX-STREAM v3.2.1 / 2026-11-27
 
 ### 1. Changed
 - RTSP example now runs with user-provided RTSP URLs (`--rtsp-url`).
+- **License**: Added `THIRD_PARTY_NOTICES` for third-party open-source components; corrected license metadata (meson, GStreamer plugin) to match `LICENSE`
 
 ### 2. Fixed
 - None

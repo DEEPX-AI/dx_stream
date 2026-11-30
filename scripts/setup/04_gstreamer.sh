@@ -25,7 +25,7 @@ install_ffmpeg_from_source() {
     print_message "install" "Install FFmpeg build dependencies..."
     sudo apt-get update
     sudo apt-get install -y \
-        libx264-dev libx265-dev libnuma-dev libvpx-dev \
+        libvpx-dev \
         libmp3lame-dev libopus-dev libvorbis-dev libtheora-dev \
         libass-dev libfreetype6-dev libfontconfig1-dev libfribidi-dev \
         libgnutls28-dev libz-dev libbz2-dev liblzma-dev
@@ -54,9 +54,6 @@ install_ffmpeg_from_source() {
     print_message "build" "Configuring FFmpeg..."
     ./configure \
         --prefix=/usr/local \
-        --enable-gpl \
-        --enable-libx264 \
-        --enable-libx265 \
         --enable-libvpx \
         --enable-libmp3lame \
         --enable-libopus \

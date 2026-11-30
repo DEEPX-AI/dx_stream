@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 2 — Per-stream EOS drain ordering
 // B9: When sink_0 gets EOS, all its pending buffers must drain before wrapped EOS is sent.
 // sink_1 must continue operating independently.

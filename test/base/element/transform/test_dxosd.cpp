@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // P2.4 — dxosd contract tests (rewritten)
 // Core: dxosd is an in-place transform. Renders DXFrameMeta bbox onto video.
 // Key branches: frame_meta presence (L148), stream_id→video_info lookup (L159),

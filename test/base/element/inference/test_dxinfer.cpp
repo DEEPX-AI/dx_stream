@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // P3.2 — dxinfer contract tests
 // Core: dxinfer directly inherits GstElement. Performs inference via backend Put/Get in chain function.
 // Delivers output asynchronously via push_thread. model-path required (missing → READY failure).

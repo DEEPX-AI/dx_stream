@@ -1,4 +1,4 @@
-project('gst-dxstream', 'cpp', version : '1.0.0', license : 'LGPL', default_options: ['cpp_std=c++14'])
+project('gst-dxstream', 'cpp', version : '1.0.0', license : 'Proprietary', default_options: ['cpp_std=c++14'])
 
 fs = import('fs')
 version_file = './../release.ver'
@@ -122,6 +122,9 @@ install_headers += './metadata/gst-dxmsgmeta.hpp'
 install_headers(install_headers, install_dir: get_option('includedir') / 'gstdxstream')
 
 subdir('src')
+
+install_data('../LICENSE', '../THIRD_PARTY_NOTICES',
+             install_dir: get_option('datadir') / 'gstdxstream')
 
 if dxvnpu_enabled
   subdir('src-vnpu')

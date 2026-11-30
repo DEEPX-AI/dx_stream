@@ -1,4 +1,4 @@
-project('kafka_consume_example', 'cpp', version : '1.0.0', license : 'LGPL', default_options: ['cpp_std=c++14'])
+project('kafka_consume_example', 'cpp', version : '1.0.0', license : 'Proprietary', default_options: ['cpp_std=c++14'])
 
 librdkafka_dep = dependency('rdkafka')
 json_glib_dep = dependency('json-glib-1.0', version : '>= 1.0')
