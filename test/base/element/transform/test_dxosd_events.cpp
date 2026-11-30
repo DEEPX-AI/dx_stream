@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 7 — dxosd FLUSH_STOP state clear + NV12/I420 drawing path tests
 // Core: GstBaseTransform in-place. Has _stream_info map cleared on PAUSED→READY.
 // Sink event handler processes wrapped CAPS for per-stream video_info.

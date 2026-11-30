@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // P1.1 — DXFrameMeta contract tests (TC1–TC16)
 // Each TC maps 1:1 to contracts C1–C16 in PHASES.md.
 

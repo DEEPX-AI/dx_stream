@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 2 — dxoutputselector event drop verification (pin test)
 // B10: dxoutputselector drops global EOS (non-wrapped).
 // Wrapped EOS is forwarded to the correct src pad.

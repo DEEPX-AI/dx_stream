@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // P3.4 — dxtracker contract tests
 // Core: dxtracker is an in-place transform. Assigns OC-SORT based track_id
 // to object_meta_list in DXFrameMeta, and removes untracked objects.

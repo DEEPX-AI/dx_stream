@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // P3.3 — dxpostprocess contract tests
 // Core: dxpostprocess is an in-place transform. Loads postprocessing library via dlopen,
 // calls _postproc_function to convert tensors → object detection results.

@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // PL-A4 — Interval semantic verification
 // With interval=3: first 3 frames skipped, frame 3 inferred, frames 4-6 skipped, frame 7 inferred, etc.
 // check_primary_interval skips cnt < interval frames, then processes on cnt == interval.

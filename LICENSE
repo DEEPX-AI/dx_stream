@@ -16,7 +16,8 @@ contracted user or organization authorized to obtain the license formally.
 
 This warning is provided to emphasize the strict policy regarding software 
 licenses and unauthorized sharing. The SDK may contain open-source components,
-each of which is subject to its respective software license. It is the
+each of which is subject to its respective software license (see
+THIRD_PARTY_NOTICES). It is the
 responsibility of users to adhere to the terms of these licenses. 
 
 By reading this warning, you acknowledge the need to comply with the software's 

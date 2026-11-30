@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 3 — dxpostprocess runtime edge cases
 // B8: postprocess exception handling in both primary and secondary mode
 // Tests: no output_tensors for infer_id → skip, meta with objects but no tensors → skip

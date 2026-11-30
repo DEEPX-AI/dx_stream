@@ -1,4 +1,13 @@
 #!/usr/bin/env python3
+#
+# Copyright (C) 2018- DEEPX Ltd.
+# All rights reserved.
+#
+# This software is the property of DEEPX and is provided exclusively to customers
+# who are supplied with DEEPX NPU (Neural Processing Unit).
+# Unauthorized sharing or usage is strictly prohibited by law.
+#
+
 """Generate CycloneDX SBOM from the full dx_stream project.
 
 Scans ALL meson.build files across the project tree (main plugin, custom

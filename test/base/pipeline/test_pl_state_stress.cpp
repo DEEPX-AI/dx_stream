@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 2 — State cycle stress test
 // NULL→PLAYING→NULL x10 for multiple pipeline topologies.
 // Detects resource leaks, thread join failures, dlclose misses.

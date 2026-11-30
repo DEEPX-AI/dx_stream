@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 3 — dxrate reverse playback + NULL PTS edge cases
 // B14: segment.rate<0 → GST_FLOW_ERROR (reverse playback unsupported)
 // B13: GST_CLOCK_TIME_NONE PTS → buffer gracefully dropped

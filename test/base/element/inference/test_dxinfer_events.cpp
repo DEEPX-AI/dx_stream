@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 7 — dxinfer event/query contract tests
 // Core: dxinfer is a GstElement direct subclass → ALL event/query propagation is manual.
 // These tests verify the manual implementations: FLUSH, EOS drain, LATENCY query,

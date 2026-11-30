@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // PL-E — dxrate framerate conversion verification
 // videotestsrc(30fps) → dxrate(15fps) → appsink
 // Verify framerate conversion by output buffer count and PTS interval

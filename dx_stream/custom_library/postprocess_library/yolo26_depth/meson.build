@@ -1,4 +1,4 @@
-project('postprocess_yolo26depth', 'cpp', version : '1.0.0', license : 'LGPL', default_options: ['cpp_std=c++17'])
+project('postprocess_yolo26depth', 'cpp', version : '1.0.0', license : 'Proprietary', default_options: ['cpp_std=c++17'])
 
 gst_dep = dependency('gstreamer-1.0', version : '>=1.16.3',
     required : true, fallback : ['gstreamer', 'gst_dep'])

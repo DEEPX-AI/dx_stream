@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 2 — Event propagation chain verification
 // Verifies STREAM_START, CAPS, SEGMENT, EOS traverse the full pipeline.
 // Probes at each element boundary count events.

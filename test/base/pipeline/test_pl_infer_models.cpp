@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // PL-A1 — Multi-model inference quality verification
 // Runs each of the 9 YOLO models against test.jpg GT with IoU precision > 0.1
 // Missing required model, NPU, or postprocess resources fail the test.

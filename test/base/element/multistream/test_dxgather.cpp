@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // P4.3 — dxgather contract tests
 // Core: GstAggregator-based. Merges multiple inference results from the same source (same stream_id).
 // Pops based on latest PTS. Same stream_id → frame_meta_merge, different → skip.

@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // P2.1 — dxrate contract tests (rewritten)
 // Core: dxrate adjusts output framerate via frame drop/dup + PTS recalculation.
 // All CE_rate TCs target specific functions/lines in the source.
@@ -90,7 +99,7 @@ GST_END_TEST;
 // ---- Element-specific TCs ----
 
 // CE_rate_drop: 30fps→10fps, 30 frames → output ~10
-// Target: gst_dxrate_process_buffer L404 diff1<=diff2 → flush_prev
+// Target: gst_dxrate_process_buffer L404 held frame nearest slot → emit_held_frame
 // MUT: remove diff comparison logic → all frames flushed → output=30 → fail
 GST_START_TEST(CE_rate_drop) {
     DxRateHarness h(10u);
@@ -136,8 +145,8 @@ GST_START_TEST(CE_rate_pts_spacing) {
 GST_END_TEST;
 
 // CE_rate_eos_flush: EOS triggers flush of buffered frame
-// Target: gst_dxrate_sink_event L312-323 (EOS → flush_loop/flush_prev)
-// MUT: removing flush_loop call at L314 → last frame lost → output=0
+// Target: gst_dxrate_sink_event L312-323 (EOS → drain_held_frame/emit_held_frame)
+// MUT: removing drain_held_frame call at L314 → last frame lost → output=0
 GST_START_TEST(CE_rate_eos_flush) {
     DxRateHarness h(30u);
     gst_harness_set_src_caps_str(h.h, CAPS_30FPS);
@@ -160,7 +169,7 @@ GST_START_TEST(CE_rate_eos_flush) {
 GST_END_TEST;
 
 // CE_rate_first_buffer_stored: first buffer is stored, not output
-// Target: gst_dxrate_transform_ip L451-454 (prevbuf==nullptr → store, DROPPED)
+// Target: gst_dxrate_transform_ip L451-454 (held_buf==nullptr → store, DROPPED)
 // MUT: remove first buffer store logic → first buffer also output → fail
 GST_START_TEST(CE_rate_first_buffer_stored) {
     DxRateHarness h(30u);

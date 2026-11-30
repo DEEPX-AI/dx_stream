@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 4 — dxrate QoS throttle event verification
 // A8: throttle=true → upstream QoS THROTTLE event with correct delay
 
@@ -58,7 +67,7 @@ GST_START_TEST(CE_rate_qos_throttle_sent) {
 GST_END_TEST;
 
 // CE_rate_qos_throttle_disabled: throttle=false → no QoS events
-// Target: gst_dxrate_process_buffer L415 (if count==0 && _throttle)
+// Target: gst_dxrate_process_buffer L415 (if emitted==0 && _throttle)
 // MUT: remove _throttle check → QoS sent even when disabled → fail
 GST_START_TEST(CE_rate_qos_throttle_disabled) {
     Harness h("dxrate", [](GstElement *e) {

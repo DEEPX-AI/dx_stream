@@ -1,3 +1,12 @@
+/*
+ * Copyright (C) 2018- DEEPX Ltd.
+ * All rights reserved.
+ *
+ * This software is the property of DEEPX and is provided exclusively to customers
+ * who are supplied with DEEPX NPU (Neural Processing Unit).
+ * Unauthorized sharing or usage is strictly prohibited by law.
+ */
+
 // Phase 2 — FLUSH state reset verification
 // Sends FLUSH_START/FLUSH_STOP and verifies stateful elements reset.
 // Key areas: dxrate prevbuf, dxpreprocess interval counter, dxtracker trackers.
