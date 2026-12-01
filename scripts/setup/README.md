@@ -85,7 +85,7 @@ Essential build tools installed:
 ### 05_opencv.sh
 - OpenCV 4.2.0+ installation
 - Smart selection between APT vs source build
-- FFmpeg/GStreamer dependency verification
+- Source build: GStreamer video I/O, FFmpeg disabled (no GPL codecs)
 - Automatic build dependency management
 
 ### 06_communication.sh

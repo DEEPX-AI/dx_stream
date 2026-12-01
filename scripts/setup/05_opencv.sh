@@ -11,59 +11,18 @@ export LANG=C
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/00_common.sh"
 
-# Check video backend availability (GStreamer or FFmpeg)
-check_video_backend() {
-    local has_gstreamer=false
-    local has_ffmpeg=false
-    
-    if pkg-config --exists gstreamer-1.0; then
-        local gst_version=$(pkg-config --modversion gstreamer-1.0)
-        print_message "success" "GStreamer v$gst_version detected - will be used for video I/O"
-        has_gstreamer=true
-    fi
-    
-    if command -v ffmpeg >/dev/null 2>&1; then
-        local ffmpeg_version=$(ffmpeg -version 2>&1 | head -n1 | awk '{print $3}' | cut -d'-' -f1)
-        if [ -n "$ffmpeg_version" ]; then
-            print_message "success" "FFmpeg v$ffmpeg_version detected - available as fallback"
-            has_ffmpeg=true
-        fi
-    fi
-    
-    if [ "$has_gstreamer" = false ] && [ "$has_ffmpeg" = false ]; then
-        print_message "warning" "Neither GStreamer nor FFmpeg found!"
-        print_message "warning" "OpenCV will be built with minimal video support"
-        print_message "info" "Consider installing GStreamer or FFmpeg for full functionality"
-        echo "minimal"
-    elif [ "$has_gstreamer" = true ]; then
-        echo "gstreamer"
-    elif [ "$has_ffmpeg" = true ]; then
-        echo "ffmpeg"
-    fi
-}
-
 # Install OpenCV build dependencies
 install_opencv_build_dependencies() {
     print_message "install" "Installing OpenCV build dependencies..."
     
     sudo apt-get update
     
-    # Check if FFmpeg is already installed from source (in /usr/local)
-    local ffmpeg_from_source=false
-    if [ -f "/usr/local/lib/libavcodec.so" ] || [ -f "/usr/local/lib/libavformat.so" ]; then
-        print_message "success" "FFmpeg libraries detected in /usr/local (source build)"
-        ffmpeg_from_source=true
-    fi
-    
-    # Install dependencies, but skip FFmpeg libraries if built from source
     local deps=(
         "libjpeg-dev"
         "libpng-dev"
         "libtiff-dev"
-        "libxvidcore-dev"
         "libtbb-dev"
         "libeigen3-dev"
-        "libx264-dev"
         "libv4l-dev"
         "v4l-utils"
         "libgtk2.0-dev"
@@ -71,19 +30,6 @@ install_opencv_build_dependencies() {
         "unzip"
         "wget"
     )
-    
-    # Add FFmpeg dev packages only if NOT built from source
-    if [ "$ffmpeg_from_source" = false ]; then
-        print_message "info" "Adding FFmpeg development libraries from APT"
-        deps+=(
-            "libavcodec-dev"
-            "libavformat-dev"
-            "libswscale-dev"
-            "libavutil-dev"
-        )
-    else
-        print_message "info" "Skipping APT FFmpeg libraries (using source-built version)"
-    fi
     
     sudo apt-get install -y "${deps[@]}"
 }
@@ -93,9 +39,6 @@ build_opencv_from_source() {
     local version=${1:-"4.5.5"}
     
     print_message "build" "Building OpenCV from source (version: ${version})"
-    
-    # Check video backend availability
-    local backend=$(check_video_backend)
     
     # Install build dependencies
     install_opencv_build_dependencies
@@ -141,7 +84,7 @@ build_opencv_from_source() {
     cd "opencv-${version}"
     mkdir -p build && cd build
     
-    # Configure CMake options based on available backend
+    # FFmpeg off: distro libavcodec is a GPL build (x264/x265/xvid). Video I/O uses GStreamer.
     local cmake_opts=(
         -D CMAKE_BUILD_TYPE=RELEASE
         -D CMAKE_INSTALL_PREFIX=/usr/local
@@ -156,23 +99,9 @@ build_opencv_from_source() {
         -D OPENCV_GENERATE_PKGCONFIG=ON
         -D WITH_CUDA=OFF
         -D WITH_1394=OFF
+        -D WITH_GSTREAMER=ON
+        -D WITH_FFMPEG=OFF
     )
-    
-    # Set video backend options
-    case "$backend" in
-        "gstreamer")
-            print_message "info" "Configuring with GStreamer support"
-            cmake_opts+=(-D WITH_GSTREAMER=ON -D WITH_FFMPEG=OFF)
-            ;;
-        "ffmpeg")
-            print_message "info" "Configuring with FFmpeg support"
-            cmake_opts+=(-D WITH_GSTREAMER=OFF -D WITH_FFMPEG=ON)
-            ;;
-        "minimal")
-            print_message "warning" "Configuring with minimal video support (no GStreamer/FFmpeg)"
-            cmake_opts+=(-D WITH_GSTREAMER=OFF -D WITH_FFMPEG=OFF)
-            ;;
-    esac
     
     print_message "build" "Configuring OpenCV with CMake..."
     cmake "${cmake_opts[@]}" ..
