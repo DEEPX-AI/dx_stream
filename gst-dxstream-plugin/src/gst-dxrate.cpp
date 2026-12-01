@@ -12,6 +12,11 @@
 #include "utils.hpp"
 #include <array>
 #include <map>
+#include <tuple>
+
+#ifndef ABSDIFF
+#define ABSDIFF(a, b) (((a) > (b)) ? (a) - (b) : (b) - (a))
+#endif
 
 #define GST_DXRATE_SCALED_TIME(self, count)                                    \
     gst_util_uint64_scale(count, GST_SECOND, self->_framerate)
@@ -25,46 +30,41 @@ GST_DEBUG_CATEGORY_STATIC(gst_dxrate_debug_category);
 
 #define THROTTLE_DELAY_RATIO (0.999)
 
-// Upper bound on duplicates emitted when draining up to a segment boundary.
-constexpr guint kMaxDrainDuplicates = 25;
-
-static inline guint64 time_distance(GstClockTime a, GstClockTime b) {
-    return a > b ? a - b : b - a;
-}
+constexpr int MAGIC_LIMIT = 25;
 
 // Per-stream rate engine state. One instance per DXFrameMeta._stream_id (or
 // stream_id=0 in NORMAL_MODE). All timing fields previously element-global.
 struct RateStreamState {
-    GstBuffer *held_buf = nullptr;
+    GstBuffer *prevbuf = nullptr;
     GstSegment segment;
     guint64 out_frame_count = 0;
     guint64 base_ts = 0;
-    guint64 held_ts = 0;
+    guint64 prev_ts = 0;
     guint64 next_ts = GST_CLOCK_TIME_NONE;
     guint64 last_ts = GST_CLOCK_TIME_NONE;
 
     RateStreamState() { gst_segment_init(&segment, GST_FORMAT_TIME); }
     ~RateStreamState() {
-        if (held_buf) gst_buffer_unref(held_buf);
+        if (prevbuf) gst_buffer_unref(prevbuf);
     }
 
     RateStreamState(const RateStreamState&) = delete;
     RateStreamState& operator=(const RateStreamState&) = delete;
 
     RateStreamState(RateStreamState&& o) noexcept
-        : held_buf(o.held_buf), segment(o.segment),
+        : prevbuf(o.prevbuf), segment(o.segment),
           out_frame_count(o.out_frame_count), base_ts(o.base_ts),
-          held_ts(o.held_ts), next_ts(o.next_ts), last_ts(o.last_ts) {
-        o.held_buf = nullptr;
+          prev_ts(o.prev_ts), next_ts(o.next_ts), last_ts(o.last_ts) {
+        o.prevbuf = nullptr;
     }
     RateStreamState& operator=(RateStreamState&& o) noexcept {
         if (this != &o) {
-            if (held_buf) gst_buffer_unref(held_buf);
-            held_buf = o.held_buf;  o.held_buf = nullptr;
+            if (prevbuf) gst_buffer_unref(prevbuf);
+            prevbuf = o.prevbuf;  o.prevbuf = nullptr;
             segment = o.segment;
             out_frame_count = o.out_frame_count;
             base_ts = o.base_ts;
-            held_ts = o.held_ts;
+            prev_ts = o.prev_ts;
             next_ts = o.next_ts;
             last_ts = o.last_ts;
         }
@@ -92,10 +92,11 @@ static int buffer_stream_id(GstBuffer *buf) {
 
 static GstFlowReturn gst_dxrate_transform_ip(GstBaseTransform *trans,
                                              GstBuffer *buf);
-static void hold_frame(RateStreamState &st, GstBuffer *buffer,
-                       GstClockTime ts);
-static GstFlowReturn emit_held_frame(GstDxRate *self, RateStreamState &st,
-                                     gboolean duplicate);
+static void gst_dxrate_swap_prev(GstDxRate *self, RateStreamState &st,
+                                 GstBuffer *buffer, gint64 time);
+static GstFlowReturn gst_dxrate_flush_prev(GstDxRate *self, RateStreamState &st,
+                                           gboolean duplicate,
+                                           GstClockTime next_intime);
 static gboolean gst_dxrate_validate_and_get_timestamp(GstDxRate *self,
                                                        RateStreamState &st,
                                                        GstBuffer *buf,
@@ -263,52 +264,74 @@ static void gst_dxrate_class_init(GstDxRateClass *klass) {
 static GstFlowReturn gst_dxrate_push_buffer(GstDxRate *self,
                                             RateStreamState &st,
                                             GstBuffer *outbuf,
-                                            gboolean duplicate) {
-    const GstClockTime slot_ts = st.next_ts;
-    const guint64 seq = self->_out++;
-    ++st.out_frame_count;
+                                            gboolean duplicate,
+                                            GstClockTime next_intime) {
+    std::ignore = next_intime;
+    GstFlowReturn res;
+    GstClockTime push_ts;
+
+    GST_BUFFER_OFFSET(outbuf) = self->_out;
+    GST_BUFFER_OFFSET_END(outbuf) = self->_out + 1;
+    GST_BUFFER_FLAG_UNSET(outbuf, GST_BUFFER_FLAG_DISCONT);
+
+    if (duplicate)
+        GST_BUFFER_FLAG_SET(outbuf, GST_BUFFER_FLAG_GAP);
+    else
+        GST_BUFFER_FLAG_UNSET(outbuf, GST_BUFFER_FLAG_GAP);
+
+    push_ts = st.next_ts;
+
+    self->_out++;
+    st.out_frame_count++;
 
     if (self->_framerate) {
-        const GstClockTime origin =
-            st.segment.base + st.segment.start + st.base_ts;
-        st.next_ts = origin + GST_DXRATE_SCALED_TIME(self, st.out_frame_count);
-        GST_BUFFER_DURATION(outbuf) = st.next_ts - slot_ts;
+        GstClockTimeDiff duration;
+
+        duration = GST_DXRATE_SCALED_TIME(self, st.out_frame_count);
+
+        st.next_ts = st.segment.base + st.segment.start +
+                     st.base_ts + duration;
+
+        GST_BUFFER_DURATION(outbuf) = st.next_ts - push_ts;
     } else {
-        const GstClockTime pts = GST_BUFFER_PTS(outbuf);
-        const GstClockTime dur = GST_BUFFER_DURATION(outbuf);
-        if (!GST_CLOCK_TIME_IS_VALID(pts) || !GST_CLOCK_TIME_IS_VALID(dur) ||
-            dur == 0) {
+        if (!GST_BUFFER_PTS_IS_VALID(outbuf) || !GST_BUFFER_DURATION_IS_VALID(outbuf) ||
+            GST_BUFFER_DURATION(outbuf) == 0) {
             GST_ELEMENT_ERROR(self, STREAM, FORMAT,
                               ("Buffer has invalid PTS or duration in passthrough mode"), (NULL));
             gst_buffer_unref(outbuf);
             return GST_FLOW_ERROR;
         }
-        st.next_ts = pts + dur;
+
+        st.next_ts = GST_BUFFER_PTS(outbuf) + GST_BUFFER_DURATION(outbuf);
     }
 
-    GST_BUFFER_PTS(outbuf) = slot_ts - st.segment.base;
-    GST_BUFFER_OFFSET(outbuf) = seq;
-    GST_BUFFER_OFFSET_END(outbuf) = seq + 1;
-    GST_BUFFER_FLAG_UNSET(outbuf, static_cast<GstBufferFlags>(
-                                      GST_BUFFER_FLAG_DISCONT | GST_BUFFER_FLAG_GAP));
-    if (duplicate)
-        GST_BUFFER_FLAG_SET(outbuf, GST_BUFFER_FLAG_GAP);
+    GST_BUFFER_TIMESTAMP(outbuf) = push_ts - st.segment.base;
 
-    return gst_pad_push(GST_BASE_TRANSFORM_SRC_PAD(self), outbuf);
+    res = gst_pad_push(GST_BASE_TRANSFORM_SRC_PAD(self), outbuf);
+
+    return res;
 }
 
-static GstFlowReturn emit_held_frame(GstDxRate *self, RateStreamState &st,
-                                     gboolean duplicate) {
-    if (!st.held_buf)
+static GstFlowReturn gst_dxrate_flush_prev(GstDxRate *self, RateStreamState &st,
+                                           gboolean duplicate,
+                                           GstClockTime next_intime) {
+
+    if (!st.prevbuf) {
         return GST_FLOW_OK;
-    return gst_dxrate_push_buffer(self, st, gst_buffer_copy_deep(st.held_buf),
-                                  duplicate);
+    }
+
+    GstBuffer *outbuf = gst_buffer_copy_deep(st.prevbuf);
+
+    return gst_dxrate_push_buffer(self, st, outbuf, duplicate, next_intime);
 }
 
-static void hold_frame(RateStreamState &st, GstBuffer *buffer,
-                       GstClockTime ts) {
-    gst_buffer_replace(&st.held_buf, buffer);
-    st.held_ts = ts;
+static void gst_dxrate_swap_prev(GstDxRate *self, RateStreamState &st,
+                                 GstBuffer *buffer, gint64 time) {
+    std::ignore = self;
+    if (st.prevbuf)
+        gst_buffer_unref(st.prevbuf);
+    st.prevbuf = buffer != nullptr ? gst_buffer_ref(buffer) : nullptr;
+    st.prev_ts = time;
 }
 
 static void gst_dxrate_reset_state(GstDxRate *self, RateStreamState &st) {
@@ -316,7 +339,7 @@ static void gst_dxrate_reset_state(GstDxRate *self, RateStreamState &st) {
     st.base_ts = 0;
     st.next_ts = GST_CLOCK_TIME_NONE;
     st.last_ts = GST_CLOCK_TIME_NONE;
-    hold_frame(st, nullptr, 0);
+    gst_dxrate_swap_prev(self, st, nullptr, 0);
 }
 
 static void gst_dxrate_reset_all(GstDxRate *self) {
@@ -336,27 +359,30 @@ static void gst_dxrate_init(GstDxRate *self) {
     self->_framerate = 0;
 }
 
-// Emits the held frame once, then duplicates it until next_ts reaches limit.
-static gboolean drain_held_frame(GstDxRate *self, RateStreamState &st,
-                                 GstClockTime limit) {
-    for (guint emitted = 0; emitted <= kMaxDrainDuplicates; ++emitted) {
-        const bool before_limit = GST_CLOCK_TIME_IS_VALID(limit) &&
-                                  GST_CLOCK_TIME_IS_VALID(st.next_ts) &&
-                                  st.next_ts - st.segment.base < limit;
-        if (emitted > 0 && !before_limit)
-            break;
-        if (emit_held_frame(self, st, emitted > 0) != GST_FLOW_OK)
-            return FALSE;
+static gboolean flush_loop(GstDxRate *self, RateStreamState &st,
+                           GstClockTime limit) {
+    gint count = 0;
+    GstFlowReturn res = GST_FLOW_OK;
+
+    while (res == GST_FLOW_OK && count <= MAGIC_LIMIT &&
+           ((GST_CLOCK_TIME_IS_VALID(limit) &&
+             GST_CLOCK_TIME_IS_VALID(st.next_ts) &&
+             st.next_ts - st.segment.base < limit) ||
+            count < 1)) {
+        res = gst_dxrate_flush_prev(self, st, count > 0, GST_CLOCK_TIME_NONE);
+        count++;
     }
-    return TRUE;
+
+    return res == GST_FLOW_OK;
 }
 
-// Apply a SEGMENT to the given stream's state.
+// Apply a SEGMENT to the given stream's state. Mirrors the original
+// SEGMENT-handling block but scoped to one stream.
 static void apply_segment(GstDxRate *self, RateStreamState &st,
                           const GstSegment &segment) {
-    if (st.held_buf) {
-        drain_held_frame(self, st, st.segment.stop);
-        hold_frame(st, nullptr, 0);
+    if (st.prevbuf) {
+        flush_loop(self, st, st.segment.stop);
+        gst_dxrate_swap_prev(self, st, nullptr, 0);
     }
     st.base_ts = 0;
     st.out_frame_count = 0;
@@ -417,14 +443,17 @@ static gboolean gst_dxrate_sink_event(GstBaseTransform *trans,
     case GST_EVENT_EOS: {
         for (auto &kv : streams_map(self)) {
             RateStreamState &st = kv.second;
-            if (!st.held_buf)
-                continue;
-            // Without a segment stop, pad the stream by one held-frame duration.
-            GstClockTime limit = st.segment.stop;
-            if (!GST_CLOCK_TIME_IS_VALID(limit) &&
-                GST_BUFFER_DURATION_IS_VALID(st.held_buf))
-                limit = st.next_ts + GST_BUFFER_DURATION(st.held_buf);
-            drain_held_frame(self, st, limit);
+            if (GST_CLOCK_TIME_IS_VALID(st.segment.stop)) {
+                flush_loop(self, st, st.segment.stop);
+            } else if (st.prevbuf) {
+                if (GST_BUFFER_DURATION_IS_VALID(st.prevbuf)) {
+                    GstClockTime end_ts =
+                        st.next_ts + GST_BUFFER_DURATION(st.prevbuf);
+                    flush_loop(self, st, end_ts);
+                } else {
+                    gst_dxrate_flush_prev(self, st, FALSE, GST_CLOCK_TIME_NONE);
+                }
+            }
         }
         break;
     }
@@ -467,67 +496,75 @@ static gboolean gst_dxrate_validate_and_get_timestamp(GstDxRate *self,
                                                        RateStreamState &st,
                                                        GstBuffer *buf,
                                                        GstClockTime *out_intime) {
-    // A buffer without PTS takes the expected end time of the previous one.
-    GstClockTime pts = GST_BUFFER_PTS(buf);
-    if (!GST_CLOCK_TIME_IS_VALID(pts))
-        pts = st.last_ts;
-    if (G_UNLIKELY(!GST_CLOCK_TIME_IS_VALID(pts))) {
-        GST_WARNING_OBJECT(self, "Discarding buffer with invalid timestamp");
-        return FALSE;
+    GstClockTime in_ts = GST_BUFFER_TIMESTAMP(buf);
+    GstClockTime in_dur = GST_BUFFER_DURATION(buf);
+
+    if (G_UNLIKELY(!GST_CLOCK_TIME_IS_VALID(in_ts))) {
+        in_ts = st.last_ts;
+        if (G_UNLIKELY(!GST_CLOCK_TIME_IS_VALID(in_ts))) {
+            GST_WARNING_OBJECT(self, "Discarding buffer with invalid timestamp");
+            return FALSE;
+        }
     }
 
-    const GstClockTime dur = GST_BUFFER_DURATION(buf);
-    st.last_ts = GST_CLOCK_TIME_IS_VALID(dur) ? pts + dur : pts;
-    *out_intime = st.segment.base + pts;
+    st.last_ts = in_ts;
+    if (GST_CLOCK_TIME_IS_VALID(in_dur))
+        st.last_ts += in_dur;
+
+    *out_intime = in_ts + st.segment.base;
     return TRUE;
 }
 
 static void gst_dxrate_handle_first_buffer(GstDxRate *self, RateStreamState &st,
                                            GstBuffer *buf, GstClockTime intime,
                                            GstClockTime in_ts) {
-    hold_frame(st, buf, intime);
-    if (GST_CLOCK_TIME_IS_VALID(st.next_ts))
-        return;
-    st.out_frame_count = 0;
-    st.base_ts = in_ts - st.segment.start;
-    st.next_ts = intime;
+    gst_dxrate_swap_prev(self, st, buf, intime);
+    if (!GST_CLOCK_TIME_IS_VALID(st.next_ts)) {
+        st.next_ts = intime;
+        st.base_ts = in_ts - st.segment.start;
+        st.out_frame_count = 0;
+    }
 }
 
 static GstFlowReturn gst_dxrate_process_buffer(GstDxRate *self,
                                                 RateStreamState &st,
                                                 GstBuffer *buf,
                                                 GstClockTime intime) {
-    const GstClockTime held_ts = st.held_ts;
+    GstClockTime prevtime = st.prev_ts;
+    gint64 diff1 = 0;
+    gint64 diff2 = 0;
+    guint count = 0;
 
-    if (intime < held_ts)
+    if (intime < prevtime)
         return GST_BASE_TRANSFORM_FLOW_DROPPED;
 
-    if (!GST_BUFFER_DURATION_IS_VALID(st.held_buf))
-        GST_BUFFER_DURATION(st.held_buf) = intime - held_ts;
+    do {
+        GstClockTime next_ts;
+        if (!GST_BUFFER_DURATION_IS_VALID(st.prevbuf))
+            GST_BUFFER_DURATION(st.prevbuf) =
+                intime > prevtime ? intime - prevtime : 0;
 
-    // Emit the held frame for every output slot it is at least as close to
-    // as the incoming frame; a tie emits once and hands over to the new frame.
-    guint emitted = 0;
-    for (;;) {
-        const guint64 held_dist = time_distance(held_ts, st.next_ts);
-        const guint64 in_dist = time_distance(intime, st.next_ts);
-        if (held_dist > in_dist)
-            break;
+        next_ts = st.base_ts + (st.next_ts - st.base_ts);
 
-        ++emitted;
-        GstFlowReturn r = emit_held_frame(self, st, emitted > 1);
-        if (r != GST_FLOW_OK)
-            return r;
+        diff1 = ABSDIFF(prevtime, next_ts);
+        diff2 = ABSDIFF(intime, next_ts);
 
-        if (held_dist == in_dist)
-            break;
-    }
+        if (diff1 <= diff2) {
+            GstFlowReturn r;
+            count++;
 
-    if (emitted == 0 && self->_throttle) {
+            if ((r = gst_dxrate_flush_prev(self, st, count > 1, intime)) !=
+                GST_FLOW_OK) {
+                return r;
+            }
+        }
+    } while (diff1 < diff2);
+
+    if (count == 0 && self->_throttle) {
         gst_dxrate_send_qos_throttle(self, intime);
     }
 
-    hold_frame(st, buf, intime);
+    gst_dxrate_swap_prev(self, st, buf, intime);
     return GST_BASE_TRANSFORM_FLOW_DROPPED;
 }
 
@@ -562,7 +599,7 @@ static GstFlowReturn gst_dxrate_transform_ip(GstBaseTransform *trans,
 
     GstClockTime in_ts = GST_BUFFER_TIMESTAMP(buf);
 
-    if (st.held_buf == nullptr) {
+    if (st.prevbuf == nullptr) {
         GST_DEBUG_OBJECT(self, "First buffer received for stream %d", stream_id);
         gst_dxrate_handle_first_buffer(self, st, buf, intime, in_ts);
         return GST_BASE_TRANSFORM_FLOW_DROPPED;

@@ -67,7 +67,7 @@ GST_START_TEST(CE_rate_qos_throttle_sent) {
 GST_END_TEST;
 
 // CE_rate_qos_throttle_disabled: throttle=false → no QoS events
-// Target: gst_dxrate_process_buffer L415 (if emitted==0 && _throttle)
+// Target: gst_dxrate_process_buffer L415 (if count==0 && _throttle)
 // MUT: remove _throttle check → QoS sent even when disabled → fail
 GST_START_TEST(CE_rate_qos_throttle_disabled) {
     Harness h("dxrate", [](GstElement *e) {
