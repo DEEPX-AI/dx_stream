@@ -51,27 +51,27 @@ Run each check from the session directory (e.g., `dx-agent-dev/<session>/`).
 
 After all files pass basic validation, run these pipeline-level checks:
 
-### 1. preprocess-id Matching
+### 1. No 3.x Constructs, inference-id Unique
 
-Every `DxPreprocess` must have a `DxInfer` with the same `preprocess-id`.
+`dxpreprocess`, `dxpostprocess`, `dxrate`, `preprocess-id`, `secondary-mode` and
+`function-name` do not exist in 4.0. Every `dxinfer` has a distinct `inference-id`.
 
 ```bash
-# In run_*.sh or pipeline.py, extract and compare:
-grep -oP 'dxpreprocess[^!]*preprocess-id=\K\d+' run_*.sh | sort > /tmp/pp_ids
-grep -oP 'dxinfer[^!]*preprocess-id=\K\d+' run_*.sh | sort > /tmp/inf_ids
-diff /tmp/pp_ids /tmp/inf_ids
-# Empty diff = PASS
+grep -nE 'dxpreprocess|dxpostprocess|dxrate|dxvnpuoverlay|preprocess-id|secondary-mode|function-name' run_*.sh
+# No output = PASS
+grep -oP 'dxinfer[^!]*inference-id=\K\d+' run_*.sh | sort | uniq -d
+# No output = PASS
 ```
 
 ### 2. Queue Placement
 
-Every pair of adjacent DX elements must have a `queue` between them.
+Each `tee` and `dxoutputselector` branch starts with a `queue`.
+A straight `dxinfer ! dxtracker ! dxosd` chain needs no queue.
 
 ```bash
-# Check for missing queues (adjacent dx elements without queue separator)
-grep -oP '(dxpreprocess|dxinfer|dxpostprocess|dxtracker|dxosd|dxmsgconv|dxmsgbroker)' \
-    run_*.sh | head -20
-# Manually verify queue exists between each consecutive pair in the pipeline string
+grep -oP '(dxinputselector|dxinfer|dxtracker|dxgather|dxosd|dxoutputselector|dxmsgconv|dxmsgbroker|tee|queue)' \
+    run_*.sh | head -30
+# Verify a queue follows every t. / out.src_N branch start
 ```
 
 ### 3. Absolute model-path
@@ -91,12 +91,12 @@ grep -n 'dxmsgconv\|dxmsgbroker' run_*.sh
 # dxmsgconv line number must be less than dxmsgbroker line number
 ```
 
-### 5. DxRate After RTSP Sources (RTSP Pipelines Only)
+### 5. Rate Limit for RTSP (Optional)
 
 ```bash
-# If pipeline uses rtspsrc or urisourcebin with rtsp://, DxRate must follow
-grep -c 'rtsp://' run_*.sh && grep -c 'dxrate' run_*.sh
-# If RTSP count > 0, DxRate count must also be > 0
+# A rate limit is optional; if used it must be videorate in drop-only mode
+grep -n 'videorate' run_*.sh | grep -v 'drop-only=true'
+# No output = PASS
 ```
 
 ## Framework-Level Validation
@@ -104,10 +104,10 @@ grep -c 'rtsp://' run_*.sh && grep -c 'dxrate' run_*.sh
 After all file-level and pipeline-level checks pass, run the framework validator:
 
 ```bash
-python3 .deepx/scripts/validate_app.py
+python3 .deepx/scripts/validate_app.py run_<app>.sh
 ```
 
-This checks the entire dx_stream project structure. Fix any reported issues before
+This checks the v4 element, property and id rules of the pipeline script. Fix any reported issues before
 claiming completion.
 
 ## Checklist Summary
@@ -121,11 +121,11 @@ Use this as a TodoWrite checklist during builds:
 - [ ] config/*.json: JSON parse OK
 - [ ] session.json: JSON parse OK
 - [ ] README.md: exists
-- [ ] preprocess-id matching: all pairs consistent
-- [ ] Queue placement: queue between every DX element pair
+- [ ] No 3.x constructs; inference-id unique
+- [ ] Queue placement: queue on every tee/dxoutputselector branch
 - [ ] model-path: absolute paths only
 - [ ] DxMsgConv before DxMsgBroker (broker only)
-- [ ] DxRate after RTSP source (RTSP only)
+- [ ] videorate drop-only=true if rate-limited (RTSP only)
 - [ ] Framework validation: validate_app.py passes
 ```
 

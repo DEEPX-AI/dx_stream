@@ -7,7 +7,7 @@
 
 ```bash
 # 파이프라인 스크립트 검증
-python3 .deepx/scripts/validate_app.py dx_stream/pipelines/single_network/object_detection/run_yolo26n.sh
+python3 .deepx/scripts/validate_app.py dx-agent-dev/<session_id>/run_<app>.sh
 
 # .deepx/ 무결성 검증
 python3 .deepx/scripts/validate_framework.py
@@ -31,7 +31,7 @@ bash ../../.deepx/tools/scripts/run_all.sh generate    # suite 전체 (5개 repo
 | **Architecture, structure** | `instructions/architecture.md` |
 | **Coding rules, conventions** | `instructions/coding-standards.md` |
 | **GStreamer elements, properties** | `toolsets/dx-stream-elements.md` |
-| **Metadata, pydxs, DXObjectMeta** | `toolsets/dx-stream-metadata.md` |
+| **Metadata, pydxstream, dxs_object_t** | `toolsets/dx-stream-metadata.md` |
 | **Orchestration, lifecycle** | `instructions/orchestration.md` |
 | **Agent protocols, routing** | `instructions/agent-protocols.md` |
 | **Brainstorm, plan, design** | `skills/dx-agent-brainstorm/SKILL.md` |
@@ -85,9 +85,9 @@ bash ../../.deepx/tools/scripts/run_all.sh generate    # suite 전체 (5개 repo
       SKILL.md                           # Process skill
   toolsets/
     dx-stream-elements.md                # 현재 element property 레퍼런스
-    dx-stream-metadata.md                # pydxs metadata API 레퍼런스
+    dx-stream-metadata.md                # pydxstream / C metadata API 레퍼런스
     dx-engine-api.md                     # DX-RT inference engine 레퍼런스
-    model-registry.md                    # model_list.json 레퍼런스
+    model-registry.md                    # 예제 모델 + dxpp 라이브러리 매핑
   memory/
     MEMORY.md                            # Memory 인덱스
     common_pitfalls.md                   # 알려진 10개 pitfall [DX_STREAM] + [UNIVERSAL]
@@ -126,60 +126,60 @@ bash ../../.deepx/tools/scripts/run_all.sh generate    # suite 전체 (5개 repo
 
 ## 지원되는 GStreamer 요소
 
-| Element | 카테고리 | 용도 |
+| Element | Category | Purpose |
 |---------|----------|---------|
-| `DxPreprocess` | Inference | NPU용 프레임 resize, normalize, 색상 변환 |
-| `DxInfer` | Inference | NPU에서 .dxnn 모델 inference 실행 |
-| `DxPostprocess` | Inference | Tensor를 detection/classification으로 디코딩 |
-| `DxTracker` | Analysis | Multi-object tracking (OC-SORT, persistent ID) |
-| `DxOsd` | Display | Bounding box, label, keypoint 그리기 |
-| `DxGather` | Routing | Secondary mode 분기에 대한 N-to-1 merge |
-| `DxInputSelector` | Routing | N-to-1 round-robin 입력 (multi-stream) |
-| `DxOutputSelector` | Routing | 1-to-N 출력 demux (multi-stream) |
-| `DxRate` | Rate Control | 프레임 레이트 제한 (RTSP에 필수) |
-| `DxMsgConv` | Messaging | DXObjectMeta를 JSON으로 직렬화 |
-| `DxMsgBroker` | Messaging | JSON을 Kafka 또는 MQTT에 publish |
-| `DxScale` | Transform | 비디오 프레임 resize |
-| `DxConvert` | Transform | 색공간 변환 |
-| `DxVnpuDec` | 선택적 Codec | DX-H1 V-NPU H.264/H.265 hardware 디코딩 (`dxvnpudec`, `--dxvnpu`) |
-| `DxVnpuEnc` | 선택적 Codec | DX-H1 V-NPU H.264/H.265 hardware 인코딩 (`dxvnpuenc`, `--dxvnpu`) |
+| `DxInfer` | Inference | 전처리, .dxnn 추론(DX-RT 또는 VNPU), 후처리(dxpp 라이브러리) |
+| `DxTracker` | Analysis | 다중 객체 추적 (OC-SORT, 영구 ID) |
+| `DxOsd` | Display | bounding box, label, mask, keypoint 그리기 |
+| `DxGather` | Routing | 병렬 `tee` branch 메타데이터 N:1 병합 |
+| `DxInputSelector` | Routing | N:1 입력 (multi-stream, 공유 추론) |
+| `DxOutputSelector` | Routing | 1:N 출력 분배 (multi-stream) |
+| `DxMsgConv` | Messaging | 객체 메타데이터를 JSON(또는 사용자 형식)으로 직렬화 |
+| `DxMsgBroker` | Messaging | Kafka 또는 MQTT로 발행 |
+| `DxScale` | Transform | 프레임 resize |
+| `DxConvert` | Transform | 색 공간 변환 |
+| `DxVnpuDec` | 선택적 Codec | DX-H1 V-NPU H.264/H.265 hardware 디코딩 (VNPU 빌드) |
+| `DxVnpuEnc` | 선택적 Codec | DX-H1 V-NPU H.264/H.265 hardware 인코딩 (VNPU 빌드) |
 
-> **Note:** `dxvnpudec`와 `dxvnpuenc`는 optional DX-H1 V-NPU codec element이며,
-> `application/x-dxvideoraw` multi-stream domain 밖의 standard raw-video path에 둔다.
-`./build.sh --dxvnpu`로 빌드하고 Windows에서는 `DEEPX_VNPU_DIR`를 설정한다.
-현재 element surface는 고정 element 수가 아니라 `toolsets/dx-stream-elements.md`와
-runtime `gst-inspect-1.0`을 source of truth로 사용한다.
+4.0에서 제거됨: `dxpreprocess`, `dxpostprocess` (`dxinfer`로 통합), `dxrate`
+(`videorate max-rate=N drop-only=true` 사용), `dxvnpuoverlay`. `dxvnpudec`/`dxvnpuenc`는
+`libdxvnpu`가 있으면 빌드된다 (meson 옵션 `-Dvnpu`, `docs/source/docs/02_DX-STREAM_Installation.md`, 내부 repository 전용). element 목록의 기준은
+`toolsets/dx-stream-elements.md`, `docs/source/docs/Elements/` (내부 repository 전용), 실행 중 `gst-inspect-1.0`이다.
 
 ## 5 Pipeline Categories
 
-| 카테고리 | 패턴 | 핵심 Element |
+| Category | Pattern | Key Elements |
 |----------|---------|-------------|
-| **Single-model** | `src ! DxPreprocess ! DxInfer ! DxPostprocess ! DxOsd ! sink` | Core 3 + OSD |
-| **Multi-model** | 서로 다른 preprocess-id로 DxInfer 단계 체인 | 다중 inference |
-| **Cascaded** | `DxPostprocess ! tee ! DxPreprocess(secondary) ! DxInfer ! DxGather` | Secondary mode |
-| **Parallel** | `DxInputSelector ! shared DxInfer ! DxOutputSelector` | Multi-stream |
-| **Broker** | `DxPostprocess ! DxMsgConv ! DxMsgBroker` | MQTT/Kafka publish |
+| **Single-model** | `src ! decodebin ! dxinfer ! dxosd ! sink` | dxinfer + OSD |
+| **Multi-model** | 서로 다른 `inference-id`로 `dxinfer` 단계 체인 | 다중 inference |
+| **Cascaded** | `dxinfer ! dxtracker ! dxinfer mode=secondary target-inference-id=1` (병렬: `tee` … `dxgather`) | Secondary mode |
+| **Parallel** | `dxinputselector ! 공유 dxinfer ! dxoutputselector` | Multi-stream |
+| **Broker** | `dxinfer ! dxmsgconv ! dxmsgbroker` | MQTT/Kafka publish |
 
 ## 핵심 컨벤션
 
-1. **Preprocess-ID 매칭**: DxPreprocess와 DxInfer는 동일한 `preprocess-id`를 공유해야 함
-2. **Queue element**: 모든 dx_stream element 쌍 사이에 `queue` 배치
-3. **RTSP에 대한 DxRate**: RTSP/가변 레이트 소스 뒤에 항상 DxRate 삽입
-4. **절대 경로**: `model-path`와 `library-file-path`는 반드시 절대 경로여야 함
-5. **DxMsgBroker 이전의 DxMsgConv**: Publish 이전에 항상 직렬화
-6. **DxPostprocess 이후의 DxTracker**: Tracker는 raw tensor가 아니라 DXObjectMeta를 필요로 함
-7. **모델 자동 다운로드**: Shell 스크립트는 `setup.sh` 다운로드 로직을 포함해야 함
-8. **Headless 체크**: 비디오 sink 사용 전 `$DISPLAY` 테스트
+1. **3.x 구성 금지**: `dxpreprocess`, `dxpostprocess`, `dxrate`, `preprocess-id`, `secondary-mode`, `function-name` 사용 금지
+2. **branch에 queue**: 모든 `tee` / `dxoutputselector` branch 시작에 `queue`
+3. **Rate 제한 (선택)**: `videorate max-rate=N drop-only=true` 또는 `dxinfer interval=N`
+4. **경로**: `model-path`는 절대 경로, `library-file-path`는 dxpp 이름 또는 사용자 .so 절대 경로
+5. **DxMsgBroker 앞에 DxMsgConv**: 발행 전에 항상 직렬화
+6. **DxTracker는 primary dxinfer 뒤**: secondary `dxinfer`와 `dxosd` 앞
+7. **모델 자동 다운로드**: Shell 스크립트는 모델을 확인하고 `examples/setup.sh`를 실행
+8. **Headless 확인**: video sink 사용 전 `$DISPLAY` 확인
 
-## 지원 모델 (14개)
+## 예제 모델 (7개)
 
-| Task | 모델 |
-|------|--------|
-| Object Detection | YoloV5S, YoloV5S_PPU, yolo26n, YoloV7, YoloV8N, YoloV9S, YoloXS, YOLOV11N |
-| Face Detection | SCRFD500M, YOLOv5s_Face |
-| Pose Estimation | yolo26n-pose, yolov8m_pose |
-| Segmentation | yolo26n-seg |
-| Classification | EfficientNet_Lite0 |
+| Task | Model | dxpp library |
+|------|-------|--------------|
+| Object Detection | ssd-mobilenetv2-lite_300x300 | `libdxpp_det_rows.so` (`labels=voc`) |
+| Face Detection | ulfgfd-rfb_240x320 | `libdxpp_det_rows.so` |
+| Pose Estimation | centerpose_repvgg-a0_416x416 | `libdxpp_pose_center.so` |
+| Instance Segmentation | yolact_regnet-x800mf_512x512 | `libdxpp_inst_proto.so` (`labels=coco`) |
+| Semantic Segmentation | deeplabv3plus_mobilenetv2_512x512 | `libdxpp_seg_map.so` |
+| Depth | fastdepth_224x224 | `libdxpp_depth_map.so` |
+| Classification | mobilenetv1_224x224 | `libdxpp_cls_topk.so` (`labels=imagenet`) |
+
+그 밖의 모델은 사용자 후처리 .so(`dxpp_postproc_entry`)가 필요하다. `toolsets/model-registry.md` 참고.
 
 ## 하드웨어
 

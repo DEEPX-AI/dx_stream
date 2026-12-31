@@ -4,51 +4,51 @@ Domain-tagged known issues. Read at the start of every pipeline task.
 
 ---
 
-## 1. [DX_STREAM] DxPreprocess preprocess-id / DxInfer preprocess-id Mismatch
+## 1. [DX_STREAM] Generating 3.x Elements or Properties (removed in 4.0)
 
-**Symptom:** Pipeline runs but produces no detections or wrong results.
-**Cause:** DxPreprocess `preprocess-id` does not match DxInfer `preprocess-id`, so preprocessed data is not routed to the correct inference engine.
-**Fix:** Ensure `preprocess-id` on DxPreprocess matches `preprocess-id` on the corresponding DxInfer. In secondary mode, use distinct IDs per branch (e.g., primary=1, secondary=2).
-
----
-
-## 2. [DX_STREAM] RTSP Buffer Overload Without DxRate
-
-**Symptom:** Memory usage grows continuously, pipeline becomes increasingly laggy, eventual OOM or crash.
-**Cause:** RTSP sources produce frames at variable or high rates. Without DxRate, frames accumulate in queue buffers faster than the NPU can process them.
-**Fix:** Add `dxrate max-rate=30` (or appropriate value) between decodebin and DxPreprocess for all RTSP sources.
+**Symptom:** `no element "dxpreprocess"`, `no property "preprocess-id"` or `no property "secondary-mode"` when the pipeline is parsed.
+**Cause:** 3.x pipelines split inference into `dxpreprocess ! dxinfer ! dxpostprocess` linked by `preprocess-id`, with JSON `config-file-path` files. 4.0 merged them into `dxinfer`.
+**Fix:** One `dxinfer` per model: `dxinfer model-path=... library-file-path=libdxpp_<form>.so postprocess-params=...`. Secondary: `mode=secondary target-inference-id=<primary inference-id>`. Check names with `gst-inspect-1.0 dxinfer`.
 
 ---
 
-## 3. [DX_STREAM] DxMsgBroker Must Follow DxMsgConv
+## 2. [DX_STREAM] Frame Rate Limiting Without `dxrate`
 
-**Symptom:** DxMsgBroker receives raw buffer data instead of JSON, broker messages are garbled or empty.
-**Cause:** DxMsgBroker is connected directly to DxPostprocess without DxMsgConv to serialize metadata to JSON.
-**Fix:** Always chain: `... ! dxpostprocess ! queue ! dxmsgconv config-file-path=... ! queue ! dxmsgbroker ...`
-
----
-
-## 4. [DX_STREAM] Secondary Mode ROI Requires DxScale Before 2nd DxInfer
-
-**Symptom:** Secondary inference produces incorrect results or crashes with shape mismatch.
-**Cause:** Object ROIs from the primary detector are not resized to the secondary model's expected input dimensions.
-**Fix:** Set `secondary-mode=true` and `resize-width`/`resize-height` on the secondary DxPreprocess. It automatically crops and resizes detected object ROIs.
+**Symptom:** `no element "dxrate"`, or frames are duplicated / PTS rewritten after `videorate`.
+**Cause:** `dxrate` was removed in 4.0. Plain `videorate` duplicates frames to fill the rate.
+**Fix:** Use `videorate max-rate=N drop-only=true` per input, before `dxinputselector`. Do not put `videorate` after a `compositor` fed by `dxoutputselector` (known stall).
 
 ---
 
-## 5. [DX_STREAM] DxPostprocess library-file-path Must Be Absolute
+## 3. [DX_STREAM] dxmsgbroker Must Follow dxmsgconv
 
-**Symptom:** "Failed to load library" error at pipeline startup.
-**Cause:** DxPostprocess `library-file-path` is set to a relative path that cannot be resolved.
-**Fix:** Use absolute path: `library-file-path=/usr/local/share/gstdxstream/lib/libpostprocess_xxx.so`
+**Symptom:** Caps negotiation fails or no messages are published.
+**Cause:** `dxmsgbroker` consumes the messages produced by `dxmsgconv`, not video frames.
+**Fix:** Always chain: `... ! dxinfer ... ! dxtracker ! dxmsgconv ! dxmsgbroker broker-name=mqtt conn-info=host:1883 topic=<t>`.
 
 ---
 
-## 6. [DX_STREAM] Missing Queue Elements Cause Pipeline Deadlock
+## 4. [DX_STREAM] Secondary Inference Runs on Every Object
 
-**Symptom:** Pipeline hangs immediately after PLAYING state, no frames processed.
-**Cause:** GStreamer elements without queue elements between them run in the same thread, causing circular blocking when one element waits for the other.
-**Fix:** Place `queue` (or `queue max-size-buffers=N`) between every pair of dx_stream elements.
+**Symptom:** Secondary classifier is slow or runs on irrelevant objects.
+**Cause:** A secondary `dxinfer` without filters runs on every object from every upstream `dxinfer`.
+**Fix:** Set `inference-id` on the primary, then `mode=secondary target-inference-id=<id>` and, as needed, `target-class-id`, `min-object-width`, `min-object-height`, `interval` on the secondary. Cropping and resizing are automatic.
+
+---
+
+## 5. [DX_STREAM] dxinfer library-file-path Not Found
+
+**Symptom:** ERROR at startup listing the `.so` files found in the dxpp directory.
+**Cause:** A bare file name is looked up in `$DXPP_MODULE_PATH`, else `/opt/deepx/stream/lib/dxpp`; the name does not exist there (e.g. a 3.x `libpostprocess_yolov8n.so`).
+**Fix:** Use a 4.0 library (`libdxpp_det_rows.so`, `libdxpp_pose_center.so`, `libdxpp_inst_proto.so`, `libdxpp_seg_map.so`, `libdxpp_depth_map.so`, `libdxpp_cls_topk.so`) or an absolute path to a user .so built against `dxpp/dxpp_postproc.h`. YOLO-family models have no built-in postprocess yet.
+
+---
+
+## 6. [DX_STREAM] Missing Queue After dxoutputselector or tee
+
+**Symptom:** Pipeline hangs when one output branch blocks (e.g. a sink waiting for preroll).
+**Cause:** Without a `queue`, one blocked branch of `dxoutputselector` or `tee` stalls all branches.
+**Fix:** Put a `queue` after each `dxoutputselector` `src_%u` and at the start of each `tee` branch.
 
 ---
 
@@ -68,47 +68,38 @@ fi
 
 ---
 
-## 8. [UNIVERSAL] DX-RT Version < 3.0.0 Causes Element Registration Failure
+## 8. [UNIVERSAL] DX-RT v2 Not Installed — dxinfer Cannot Open the NPU
 
-**Symptom:** `gst-inspect-1.0 dxinfer` reports "No such element or plugin".
-**Cause:** GStreamer plugin binary is incompatible with the installed DX-RT version.
-**Fix:** Upgrade DX-RT to >= 3.0.0, then reinstall dx_stream: `./install.sh && ./build.sh`
-
----
-
-## 9. [DX_STREAM] DxTracker Must Follow DxPostprocess
-
-**Symptom:** DxTracker produces no track IDs, or pipeline crashes.
-**Cause:** DxTracker operates on DXObjectMeta produced by DxPostprocess. Placing it before DxPostprocess (e.g., after DxInfer) means there are no objects to track.
-**Fix:** Pipeline order: `... ! dxpostprocess ! queue ! dxtracker ! queue ! dxosd ! ...`
+**Symptom:** `dxinfer` posts `dxrt: DX-RT v2 is not installed; install ...`, or `gst-inspect-1.0 dxinfer` works but the pipeline fails at READY.
+**Cause:** DX-Stream 4.0 does not bundle DX-RT. `dxinfer` loads the dxrt backend module at runtime and needs `dxrt-v2` (and `dxnio`).
+**Fix:** Install `dxrt-v2` and `dxnio` per the DX-RT guide (see `docs/source/docs/02_DX-STREAM_Installation.md`, internal repository only). On DX-H1 hosts, `infer-backend=vnpu` needs `libdxvnpu` instead.
 
 ---
 
-## 10. [DX_STREAM] Multi-Stream DxGather num-sources Mismatch
+## 9. [DX_STREAM] dxtracker Before Any Box-Producing dxinfer
 
-**Symptom:** Pipeline hangs or crashes during secondary mode operation.
-**Cause:** DxGather `num-sources` does not match the actual number of connected sink pads from tee branches.
-**Fix:** Set `num-sources` to match the exact number of secondary branches connected to the DxGather element. For 2 branches: `dxgather name=gather` (default num-sources=2).
+**Symptom:** No `track_id` values (all `TRACK_ID_NONE`).
+**Cause:** `dxtracker` tracks the objects attached by an upstream `dxinfer`. Placed before it, or after a classification-only `dxinfer`, there are no boxes.
+**Fix:** `... ! dxinfer ... library-file-path=libdxpp_det_rows.so ! dxtracker ! dxosd ! ...`. Objects appear only after `min-hits` (3) frames.
 
 ---
 
-## 11. [UNIVERSAL] dx-runtime Not Installed — GStreamer Plugin Registration Fails
+## 10. [DX_STREAM] dxgather Branch Without Matching Buffers
+
+**Symptom:** `dxgather` output lacks the results of one branch.
+**Cause:** `dxgather` merges Meta of buffers with the same PTS onto `sink_0`. A branch that changes timestamps (e.g. `videorate`) or drops frames has nothing to merge. `num-sources` no longer exists; pads are requested by linking `g.sink_N`.
+**Fix:** Keep `tee` branches timestamp-preserving; only `dxinfer`/`queue` inside branches.
+
+---
+
+## 11. [UNIVERSAL] DX-Stream Plugin Not Found
 
 **Symptom:** `gst-inspect-1.0 dxinfer` returns "No such element or plugin".
-Pipeline fails to start with "Element dxinfer not found" error.
-
-**Cause:** dx-runtime (dx_rt) is not installed or is at an incompatible version.
-dx_stream GStreamer plugins depend on dx_rt shared libraries. Without dx_rt,
-the plugin `.so` files fail to load even if they exist on disk.
-
+**Cause:** DX-Stream is not installed, a 3.x plugin or `GST_PLUGIN_PATH` from the 3.x `~/.bashrc` block hides it, or a source build is not on the plugin path.
 **Fix:**
-1. Run the sanity check: `bash ../../scripts/sanity_check.sh --dx_rt`
-2. If FAIL, install dx-runtime:
-   ```bash
-   bash ../../install.sh --all --exclude-app --exclude-stream --skip-uninstall --venv-reuse
-   ```
-3. Then reinstall dx_stream plugins: `cd dx_stream && ./install.sh && ./build.sh`
-4. Verify: `gst-inspect-1.0 dxinfer`
+1. Install the deb (`sudo apt install ./dxstream_<ver>_<arch>.deb`) or build per `docs/source/docs/02_DX-STREAM_Installation.md` (`scripts/install_build_deps.sh`, `scripts/build.sh --install`; the doc is internal repository only).
+2. Remove the 3.x `~/.bashrc` block (`# DeepX Stream GStreamer Plugin` … `- END`) and open a new shell.
+3. `rm -f ~/.cache/gstreamer-1.0/registry.*.bin`, then `gst-inspect-1.0 dxinfer`.
 
 ---
 
@@ -136,28 +127,17 @@ Update `run_*.sh` scripts to use task-appropriate default videos.
 
 ## 13. [DX_STREAM] dx-agent-dev Path Resolution Trap
 
-**Symptom:** `run_<app>.sh` fails with "No such file or directory" for
-`./setup.sh`, model file, or sample video. The error points to a completely
-wrong parent directory (e.g., `dx-runtime/` instead of `dx_stream/dx_stream/`).
-
-**Cause:** The `SRC_DIR` calculation was copied from production scripts
-(`dx_stream/dx_stream/pipelines/category/task/run_*.sh`) which live 4 levels
-below `dx_stream/dx_stream/`. Agent-generated scripts in `dx-agent-dev/<session>/`
-are only 2 levels below `dx_stream/` root — the same dirname-of-dirname-of-dirname
-formula lands at the wrong directory.
-
-**Fix:** In `dx-agent-dev/` scripts, use explicit path resolution:
+**Symptom:** `run_<app>.sh` fails with "No such file or directory" for the model or sample video.
+**Cause:** Paths are computed relative to the wrong directory. Example models and videos are downloaded by `examples/setup.sh` into `examples/assets/models` and `examples/assets/videos`.
+**Fix:** In `dx-agent-dev/<session>/` scripts, resolve explicitly:
 
 ```bash
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DX_STREAM_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-SRC_DIR="$DX_STREAM_ROOT/dx_stream"
-MODEL_PATH="$SRC_DIR/samples/models/$MODEL_NAME"
-# setup.sh is at DX_STREAM_ROOT, not SRC_DIR:
-(cd "$DX_STREAM_ROOT" && ./setup.sh --model="$MODEL_NAME")
+ASSETS="$DX_STREAM_ROOT/examples/assets"
+[ -d "$ASSETS/models" ] || "$DX_STREAM_ROOT/examples/setup.sh"
+MODEL_PATH="$ASSETS/models/$MODEL_NAME.dxnn"
 ```
-
-**Never** copy the production `SRC_DIR=$(dirname "$(dirname "$(dirname "$SCRIPT_DIR")")")` pattern into `dx-agent-dev/` scripts.
 
 ---
 
@@ -194,43 +174,20 @@ to the shared bus — handle this with `bus.connect('message', ...)` if needed.
 
 ---
 
-## 15. [DX_STREAM] pydxs Import Failure — venv Not Activated
+## 15. [DX_STREAM] pydxstream Import or Load Failure
 
-**Symptom:** `pipeline.py` crashes immediately with `ModuleNotFoundError: No
-module named 'pydxs'`. The script never reaches GStreamer initialization.
-
-**Cause:** The `pydxs` Python module (dx_stream's Python bindings for
-GStreamer elements and metadata) is installed inside the `venv-dx_stream/`
-virtual environment, which is created by `./install.sh && ./build.sh`.
-Running `pipeline.py` with the system Python or a different venv will fail
-because `pydxs` is not on `sys.path`.
-
+**Symptom:** `ModuleNotFoundError: No module named 'pydxstream'`, or an `OSError` loading `libdxstream.so.4`. (The 3.x `pydxs` module no longer exists.)
+**Cause:** The `pydxstream` wheel is not installed in the Python used, or `libdxstream.so.4` is not found (build tree without `LD_LIBRARY_PATH`).
 **Fix:**
-1. Activate the dx_stream virtual environment before running:
-   ```bash
-   source venv-dx_stream/bin/activate
-   python3 pipeline.py --input video.mp4 --model model.dxnn --postprocess-lib lib.so
-   ```
-2. If `venv-dx_stream/` does not exist, create it:
-   ```bash
-   cd <dx_stream_root>
-   ./install.sh && ./build.sh
-   ```
-3. In generated `pipeline.py`, add a guard at the top of the file:
+1. `pip install pydxstream-<version>-py3-none-any.whl` (release bundle), or `pip install ./python` from the source tree.
+2. Build tree: `LD_LIBRARY_PATH=$PWD/build/src/meta`.
+3. Guard generated code:
    ```python
    try:
-       import pydxs
+       import pydxstream as dxs
    except ImportError:
-       print("ERROR: pydxs not found. Activate venv: source ../../venv-dx_stream/bin/activate")
-       sys.exit(1)
+       sys.exit("ERROR: pydxstream not installed (see python/README.md)")
    ```
-4. In generated `README.md`, **always** document the venv activation step
-   as a prerequisite — this is the #1 reason users cannot run agent-generated
-   pipelines.
-
-**Agent responsibility:** The README.md template in `dx-agent-stream-build-pipeline.md`
-includes the venv activation instructions. Ensure every generated README.md
-follows this template.
 
 ---
 
@@ -239,23 +196,16 @@ follows this template.
 **Symptom**: Running `./setup.sh` directly fails with import errors or package conflicts.
 Running `./run.sh` shows `Model not found` or requires users to guess paths.
 
-**Cause**: Agent generates setup.sh without venv detection/activation logic, and run.sh
+**Cause**: Agent generates setup.sh that assumes an activated venv, and run.sh
 with `/path/to/<model>.dxnn` placeholders instead of real relative paths.
 
 **Fix**:
-1. **setup.sh** MUST detect `venv-dx_stream/` or `venv-dx-runtime/` by searching upward
-   from the session directory, activate it, and fall back to creating a local `.venv/`:
-   ```bash
-   _search="$SCRIPT_DIR"
-   for _i in 1 2 3 4 5; do
-       _search="$(dirname "$_search")"
-       [ -d "$_search/venv-dx_stream" ] && source "$_search/venv-dx_stream/bin/activate" && break
-       [ -d "$_search/venv-dx-runtime" ] && source "$_search/venv-dx-runtime/bin/activate" && break
-   done
-   ```
+1. **setup.sh** MUST run standalone: check PyGObject (`python3 -c "import gi"`), check
+   `gst-inspect-1.0 dxinfer`, and run `examples/setup.sh` when the model is missing.
+   4.0 needs no venv for pipelines; `pydxstream` is a plain pip wheel when probes are used.
 2. **run.sh** and **README.md** MUST use real paths:
-   - Model: `$(realpath ../../dx_stream/samples/models/<model>.dxnn)` (GStreamer needs absolute)
-   - Video: `../../dx_stream/samples/videos/<video>.mp4` or `../../assets/videos/dogs.mp4`
+   - Model: `$(realpath ../../examples/assets/models/<model>.dxnn)` (GStreamer needs absolute)
+   - Video: `../../examples/assets/videos/<video>`
    - Never use `/path/to/` placeholders
 
 **Prevention**: Use the setup.sh/run.sh templates in `dx-agent-stream-build-pipeline.md`.

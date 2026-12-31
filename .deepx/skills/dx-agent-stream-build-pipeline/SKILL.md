@@ -35,15 +35,15 @@ dx-agent-dev/<YYYYMMDD-HHMMSS>_<model>_<pipeline_category>/
 {
   "session_id": "<YYYYMMDD-HHMMSS>_<agent>_<model>_<category>",
   "created_at": "<ISO 8601 with local timezone — use datetime.now().astimezone().isoformat(timespec='seconds')>",
-  "model": "<DX inference model name — e.g. 'yolo26n'>",
-  // ⚠ HARD ERROR: This is the DXNN model name deployed (e.g., "yolo26n", "EfficientNet_Lite0").
+  "model": "<DX inference model name — e.g. 'ssd-mobilenetv2-lite_300x300'>",
+  // ⚠ HARD ERROR: This is the DXNN model name deployed (e.g., "ssd-mobilenetv2-lite_300x300", "mobilenetv1_224x224").
   // NOT the AI agent name. Writing "claude-sonnet-4.6", "gpt-4.1", or any AI model name
   // here will cause test_session_json_model_is_dx_model to FAIL.
   "pipeline_category": "<single_model|multi_model|cascaded|parallel|broker> (use underscores, NOT hyphens)",
   "task": "<Object Detection|Pose Estimation|Segmentation|Classification>",
-  "postprocess_lib": "<libpostprocess_xxx.so>",
+  "postprocess_lib": "<libdxpp_xxx.so or user .so>",
   "tracker": "<dxtracker|none>",
-  "input_size": "<WxH e.g. 640x640>",
+  "input_size": "<WxH e.g. 300x300>",
   "status": "complete",
   "notes": "<any relevant notes>"
 }
@@ -53,8 +53,8 @@ dx-agent-dev/<YYYYMMDD-HHMMSS>_<model>_<pipeline_category>/
 where `<agent>` is one of: `claude`, `codex`, `copilot`, `cursor`, `opencode`.
 
 ```jsonc
-// CORRECT:  "session_id": "20260429-155626_copilot_yolo26n_cascaded"
-// WRONG:    "session_id": "20260429-155626_yolo26n_cascaded"  ← missing agent identifier
+// CORRECT:  "session_id": "20260429-155626_copilot_ssd-mobilenetv2-lite_cascaded"
+// WRONG:    "session_id": "20260429-155626_ssd-mobilenetv2-lite_cascaded"  ← missing agent identifier
 ```
 
 **`created_at` MUST include timezone offset.** Do NOT use `datetime.now().strftime(...)` without appending
@@ -122,7 +122,8 @@ runtime. Generated code MUST follow these templates exactly.
 
 - Using `x264enc` without `tune=zerolatency` (see Pitfall #14)
 - Using relative model paths in `dxinfer model-path=` (must be absolute)
-- Copying `SRC_DIR` calculation from production scripts in `dx_stream/pipelines/`
+- Generating 3.x elements or properties: `dxpreprocess`, `dxpostprocess`, `dxrate`,
+  `preprocess-id`, `secondary-mode`, `function-name`, JSON `config-file-path` for `dxinfer`/`dxtracker`
 - Writing log messages in Korean or other non-English languages
 - Adding unrequested features that complicate the pipeline (e.g., FPS overlay, auto-recording)
 - **Embedding `gst-launch-1.0` inline in `run_<app>.sh`** — PROHIBITED. The run script
@@ -130,15 +131,14 @@ runtime. Generated code MUST follow these templates exactly.
   the correct pattern:
   ```bash
   # CORRECT — delegates to pipeline.py:
-  source "$DX_STREAM_ROOT/venv-dx_stream/bin/activate"
-  python pipeline.py --input "$INPUT_VIDEO" --model "$MODEL_PATH" \
-      --postprocess-lib /usr/local/share/gstdxstream/lib/{POSTPROCESS_LIB}
+  python3 pipeline.py --input "$INPUT_VIDEO" --model "$MODEL_PATH" \
+      --postprocess-lib {POSTPROCESS_LIB}
 
   # ANTI-PATTERN (PROHIBITED) — inline gst-launch embedding:
-  gst-launch-1.0 urisourcebin uri=file://$INPUT_VIDEO ! decodebin ! dxpreprocess ...
+  gst-launch-1.0 filesrc location=$INPUT_VIDEO ! decodebin ! dxinfer ...
   ```
-- **Omitting `dxrate` after RTSP decodebin** — always add `dxrate max-rate=30` in the
-  RTSP source branch. Example: `urisourcebin uri=rtsp://... ! decodebin ! dxrate max-rate=30 ! dxpreprocess ...`
+- **Limiting RTSP frame rate with `dxrate`** — removed in 4.0. Use
+  `videorate max-rate=N drop-only=true` after the decoder when a rate limit is needed.
 - **`created_at` without timezone offset** — always use `datetime.now().astimezone().isoformat(timespec='seconds')`
 
 ## Phase 0: Prerequisites Check
@@ -158,70 +158,59 @@ Before starting the build workflow, verify:
      If NPU hardware init failure ("Device initialization failed"): tell the user a cold boot /
      system reboot is required, then STOP. NEVER proceed with code generation while sanity check is failing.
      NEVER mark this check as "done" when it actually failed.
-2. **GStreamer plugins**: `gst-inspect-1.0 dxinfer` — FAIL → `./install.sh && ./build.sh`
-3. **Postprocess libraries**: `ls /usr/local/share/gstdxstream/lib/libpostprocess_*.so`
-4. **Python venv (for pipeline.py)**: The `pydxs` module is only available inside
-   the dx_stream virtual environment. Verify it:
-   ```bash
-   source venv-dx_stream/bin/activate && python3 -c "import pydxs; print('pydxs OK')"
-   ```
-   - FAIL → `./install.sh && ./build.sh` (creates venv-dx_stream and installs pydxs)
-   - If venv exists but `pydxs` not importable → `source venv-dx_stream/bin/activate && pip install -e .`
-   - **IMPORTANT**: The README.md template MUST document this venv activation step
-     so users know to activate it before running `pipeline.py` (see pitfall #15)
-5. **DX-H1 V-NPU (optional)**: Build V-NPU support with `./build.sh --dxvnpu`.
-   On Windows, `DEEPX_VNPU_DIR` must identify the installed V-NPU SDK. Confirm
-   optional codec registration with `gst-inspect-1.0 dxvnpudec` and
+2. **GStreamer plugin**: `gst-inspect-1.0 dxinfer` — FAIL → install the DX-Stream 4.0 deb
+   (`sudo apt install ./dxstream_<ver>_<arch>.deb`) or build per `docs/source/docs/02_DX-STREAM_Installation.md` (internal repository only)
+   (`scripts/install_build_deps.sh && scripts/build.sh --install`). A leftover 3.x
+   `~/.bashrc` block (`GST_PLUGIN_PATH`) can hide 4.0: remove it.
+3. **Postprocess libraries**: `ls /opt/deepx/stream/lib/dxpp/libdxpp_*.so`
+   (or `$DXPP_MODULE_PATH` in a build tree).
+4. **Python**: `python3 -c "import gi; gi.require_version('Gst','1.0')"`. `pydxstream`
+   is only needed for metadata probes (`pip install pydxstream-<version>-py3-none-any.whl`).
+5. **DX-H1 V-NPU (optional)**: available when `libdxvnpu` is installed (meson option
+   `-Dvnpu=auto`). Confirm with `gst-inspect-1.0 dxvnpudec` and
    `gst-inspect-1.0 dxvnpuenc` before generating a hardware-codec pipeline.
 
 ## Prerequisites
 
 - DX-RT installed and NPU detected (`dxrt-cli -s`)
 - GStreamer plugin registered (`gst-inspect-1.0 dxinfer`)
-- Model file downloaded (`./setup.sh --model="<model>.dxnn"`)
+- Example models downloaded (`examples/setup.sh` → `examples/assets/models/`)
 
 ## Quick Reference
 
 ### DX-H1 V-NPU Usage
 
-- Use `dxvnpudec` and `dxvnpuenc` only in standard raw-video codec branches; they
-  are outside the `application/x-dxvideoraw` multi-stream domain.
-- Set `dxinfer backend=dxvnpu` only for a V-NPU-specific inference deployment.
-  Use `backend=auto` when the pipeline must retain fallback behavior.
-- `dxpreprocess`, `dxscale`, and `dxconvert` may use a VNPU transform kernel for
-  image resize and color conversion. Do not make that optional acceleration a
-  pipeline requirement.
+- `dxvnpudec`/`dxvnpuenc` exist only when `libdxvnpu` is installed.
+- Set `dxinfer infer-backend=vnpu` only for a V-NPU-specific deployment; keep the
+  default `infer-backend=auto` when the pipeline must also run on DX-RT.
+- `dxvnpudec ! dxinfer infer-backend=vnpu` is zero-copy (primary, no `roi`, model width a
+  multiple of 64).
 
-### Supported Models (14)
+### Example Models (examples/setup.sh)
 
-| Model | Task | Input Size | Postprocess .so |
-|---|---|---|---|
-| EfficientNet_Lite0 | Classification | 224x224 | libpostprocess_object_class.so |
-| SCRFD500M | Face Detection | 640x640 | libpostprocess_scrfd500m.so |
-| YoloV5S_PPU | Object Detection | 640x640 | libpostprocess_ppu.so |
-| YOLOv5s_Face | Face Detection | 640x640 | libpostprocess_yolov5s_face.so |
-| yolo26n | Object Detection | 640x640 | libpostprocess_yolo26od.so |
-| yolo26n-pose | Pose Estimation | 640x640 | libpostprocess_yolo26pose.so |
-| yolo26n-seg | Segmentation | 640x640 | libpostprocess_yolo26seg.so |
-| YoloV5S | Object Detection | 640x640 | libpostprocess_yolov5s_6.so |
-| YoloV7 | Object Detection | 640x640 | libpostprocess_yolov7.so |
-| YoloV8N | Object Detection | 640x640 | libpostprocess_yolov8n.so |
-| YoloV9S | Object Detection | 640x640 | libpostprocess_yolov9s.so |
-| YoloXS | Object Detection | 640x640 | libpostprocess_yoloxs.so |
-| YOLOV11N | Object Detection | 640x640 | libpostprocess_yolov11.so |
-| yolov8m_pose | Pose Estimation | 640x640 | libpostprocess_yolov8m_pose.so |
+| Task | Model | `library-file-path` | `postprocess-params` | Other `dxinfer` properties |
+|---|---|---|---|---|
+| Object Detection | `ssd-mobilenetv2-lite_300x300` | `libdxpp_det_rows.so` | `labels=voc` | `keep-ratio=false` |
+| Face Detection | `ulfgfd-rfb_240x320` | `libdxpp_det_rows.so` | `labels=<face>,score_threshold=0.5,nms_threshold=0.3` | `keep-ratio=false color-format=bgr` |
+| Pose Estimation | `centerpose_repvgg-a0_416x416` | `libdxpp_pose_center.so` | | `pad-value=0` |
+| Instance Segmentation | `yolact_regnet-x800mf_512x512` | `libdxpp_inst_proto.so` | `labels=coco` | `pad-value=114` |
+| Semantic Segmentation | `deeplabv3plus_mobilenetv2_512x512` | `libdxpp_seg_map.so` | | `keep-ratio=false` |
+| Depth Estimation | `fastdepth_224x224` | `libdxpp_depth_map.so` | | `keep-ratio=false color-format=bgr` |
+| Classification | `mobilenetv1_224x224` | `libdxpp_cls_topk.so` | `labels=imagenet` | `keep-ratio=false` |
+
+Source: `examples/README.md`, `examples/run_demo.sh` (`--print` shows the exact pipeline).
+YOLO-family models have no built-in postprocess in 4.0: they need a user .so
+(see "Template: Custom Postprocess Library").
 
 ### Core Pipeline Pattern
 
 ```
-source → dxpreprocess → queue → dxinfer → queue → dxpostprocess → queue → dxtracker → queue → dxosd → sink
+source → decodebin → dxinfer → dxtracker → dxosd → sink
 ```
 
-> **DxTracker is RECOMMENDED for object-detection pipelines.** Pipelines whose
-> task is object detection (yolo*, ssd, scrfd, efficient-det, etc.) SHOULD include
-> `dxtracker` between `dxpostprocess` and `dxosd` by default. Use the config file
-> `../../dx_stream/configs/tracker_config.json` (relative to the session directory).
-> The user may explicitly exclude tracker if not needed for their use case.
+> **dxtracker is RECOMMENDED for object-detection pipelines.** It needs no config file;
+> tune it with properties (`det-thresh`, `max-age`, `min-hits`, ...). The user may
+> explicitly exclude it.
 
 ---
 
@@ -234,15 +223,7 @@ source → dxpreprocess → queue → dxinfer → queue → dxpostprocess → qu
 import argparse
 import logging
 import os
-from pathlib import Path
 import sys
-
-try:
-    import pydxs  # noqa: F401 — confirms dx_stream venv is active
-except ImportError:
-    print("Error: pydxs not found. Activate the dx_stream venv first:", file=sys.stderr)
-    print("  source ../../venv-dx_stream/bin/activate", file=sys.stderr)
-    sys.exit(1)
 
 import gi
 gi.require_version('Gst', '1.0')
@@ -255,19 +236,19 @@ def parse_args():
     parser = argparse.ArgumentParser(
         description='{TASK} pipeline using {MODEL} on DEEPX NPU')
     parser.add_argument('--input', required=True,
-                        help='Input source: file path, USB device, or RTSP URI')
+                        help='Input source: file path, /dev/videoN, or RTSP URI')
     parser.add_argument('--model', required=True,
-                        help='Path to .dxnn model file')
+                        help='Absolute path to .dxnn model file')
     parser.add_argument('--postprocess-lib', required=True,
-                        help='Path to postprocess .so library')
-    parser.add_argument('--function-name', default='PostProcess',
-                        help='Postprocess function name (default: PostProcess)')
-    parser.add_argument('--resize-width', type=int, default=640,
-                        help='Preprocessing resize width')
-    parser.add_argument('--resize-height', type=int, default=640,
-                        help='Preprocessing resize height')
-    parser.add_argument('--tracker-config', default=None,
-                        help='Tracker config JSON path (enables tracking)')
+                        help='dxpp library name (e.g. libdxpp_det_rows.so) or absolute .so path')
+    parser.add_argument('--postprocess-params', default='{POSTPROCESS_PARAMS}',
+                        help='dxinfer postprocess-params (e.g. labels=voc)')
+    parser.add_argument('--infer-props', default='{INFER_PROPS}',
+                        help='Extra dxinfer properties (e.g. "keep-ratio=false")')
+    parser.add_argument('--no-tracker', action='store_true',
+                        help='Do not insert dxtracker')
+    parser.add_argument('--max-rate', type=int, default=0,
+                        help='Limit input frame rate (videorate drop-only); 0 = off')
     parser.add_argument('--headless', action='store_true',
                         help='Run without display (use fakesink)')
     parser.add_argument('--output', default=None,
@@ -278,57 +259,39 @@ def parse_args():
 def build_source_string(input_path):
     """Build source element string from input specification."""
     if input_path.startswith('rtsp://'):
-        # Always add DxRate after decodebin to cap frame ingestion rate (convention #3)
-        return f'urisourcebin uri={input_path} ! decodebin ! dxrate max-rate=30'
-    elif input_path.startswith('/dev/video'):
+        return f'rtspsrc location={input_path} ! decodebin'
+    if input_path.startswith('/dev/video'):
         return f'v4l2src device={input_path} ! videoconvert'
-    elif input_path == 'usb':
-        return 'v4l2src ! videoconvert'
-    else:
-        uri = input_path if input_path.startswith('file://') else f'file://{input_path}'
-        return f'urisourcebin uri={uri} ! decodebin'
+    return f'filesrc location="{os.path.abspath(input_path)}" ! decodebin'
 
 
 def build_pipeline_string(args):
     """Compose the full GStreamer pipeline string."""
     source = build_source_string(args.input)
+    if args.max_rate > 0:
+        source += f' ! videorate max-rate={args.max_rate} drop-only=true'
 
-    # Inference chain
-    preprocess = (f'dxpreprocess preprocess-id=1 '
-                  f'resize-width={args.resize_width} '
-                  f'resize-height={args.resize_height}')
-    infer = (f'dxinfer preprocess-id=1 inference-id=1 '
-             f'model-path={args.model}')
-    postprocess = (f'dxpostprocess inference-id=1 '
-                   f'library-file-path={args.postprocess_lib} '
-                   f'function-name={args.function_name}')
+    infer = (f'dxinfer model-path="{os.path.abspath(args.model)}" '
+             f'library-file-path={args.postprocess_lib} {args.infer_props}')
+    if args.postprocess_params:
+        infer += f' postprocess-params="{args.postprocess_params}"'
+    tracker = '' if args.no_tracker else 'dxtracker ! '
 
-    # Tracker is mandatory for detection pipelines — always include with a resolved default path
-    _default_tracker_cfg = str(
-        (Path(__file__).resolve().parent / "../../dx_stream/configs/tracker_config.json").resolve()
-    )
-    tracker_config_path = args.tracker_config or _default_tracker_cfg
-    tracker = f'queue max-size-buffers=1 ! dxtracker config-file-path={tracker_config_path} !'
-
-    # Sink
     file_enc = 'videoconvert ! x264enc bitrate=4000 speed-preset=ultrafast tune=zerolatency ! h264parse ! mp4mux'
+    headless = args.headless or not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
     if args.output:
-        if args.headless or not os.environ.get('DISPLAY'):
+        if headless:
             sink = f'{file_enc} ! filesink location={args.output}'
         else:
             sink = (f'tee name=t '
-                    f't. ! queue max-size-buffers=1 ! videoconvert ! fpsdisplaysink sync=false '
-                    f't. ! queue max-size-buffers=1 ! {file_enc} ! filesink location={args.output}')
-    elif args.headless or not os.environ.get('DISPLAY'):
+                    f't. ! queue ! videoconvert ! fpsdisplaysink sync=false '
+                    f't. ! queue ! {file_enc} ! filesink location={args.output}')
+    elif headless:
         sink = 'fakesink sync=false'
     else:
         sink = 'videoconvert ! fpsdisplaysink sync=false'
 
-    return (f'{source} ! '
-            f'{preprocess} ! queue max-size-buffers=1 ! '
-            f'{infer} ! queue max-size-buffers=1 ! '
-            f'{postprocess} ! {tracker} '
-            f'queue max-size-buffers=1 ! dxosd ! {sink}')
+    return f'{source} ! {infer} ! {tracker}dxosd ! {sink}'
 
 
 def on_bus_message(bus, message, loop):
@@ -394,8 +357,7 @@ if __name__ == '__main__':
 >
 > **CRITICAL — Path Resolution**: This script lives in `dx-agent-dev/<session>/`,
 > which is **2 levels below** `dx_stream/` root. Do NOT copy the `SRC_DIR` calculation
-> from production scripts (`dx_stream/pipelines/...`) — those are 4 levels deep.
-> Always use the pattern below.
+> from other scripts. Always use the pattern below.
 
 ```bash
 #!/bin/bash
@@ -405,49 +367,32 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # ─── Path Resolution (dx-agent-dev context) ─────────────────────
 # This script is at: dx_stream/dx-agent-dev/<session>/run_<app>.sh
-# dx_stream root is 2 levels up.
 DX_STREAM_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-SRC_DIR="$DX_STREAM_ROOT/dx_stream"
-
-# ─── Virtual Environment ───────────────────────────────────────────
-VENV_DIR="$DX_STREAM_ROOT/venv-dx_stream"
-if [ -f "$VENV_DIR/bin/activate" ]; then
-    # shellcheck source=/dev/null
-    source "$VENV_DIR/bin/activate"
-else
-    echo "[WARN] dx_stream venv not found at $VENV_DIR — pydxs may be unavailable"
-fi
+ASSETS="$DX_STREAM_ROOT/examples/assets"
 
 # ─── Model Auto-Download ───────────────────────────────────────────
-MODEL_NAME="{MODEL}.dxnn"
-MODEL_PATH="$SRC_DIR/samples/models/$MODEL_NAME"
+MODEL_PATH="$ASSETS/models/{MODEL}.dxnn"
 if [ ! -f "$MODEL_PATH" ]; then
-    echo "[INFO] $MODEL_NAME not found in samples/models. Downloading..."
-    (cd "$DX_STREAM_ROOT" && ./setup.sh --model="$MODEL_NAME")
-    if [ ! -f "$MODEL_PATH" ]; then
-        echo "[ERROR] Failed to download $MODEL_NAME"
-        exit 1
-    fi
+    echo "[INFO] {MODEL}.dxnn not found. Running examples/setup.sh..."
+    "$DX_STREAM_ROOT/examples/setup.sh"
+    [ -f "$MODEL_PATH" ] || { echo "[ERROR] Failed to download {MODEL}.dxnn"; exit 1; }
 fi
 
 # ─── Input Video ───────────────────────────────────────────────────
-# Task-aware sample video: select based on model's vision task
-# Object Detection: dogs.mp4, blackbox-city-road.mp4
-# Face Detection / Pose Estimation: use video with people
-# General fallback: boat.mp4
-INPUT_VIDEO="${1:-$SRC_DIR/samples/videos/boat.mp4}"
-if [ ! -f "$INPUT_VIDEO" ]; then
+# Task-aware sample video (examples/assets/videos): detection: cctv-city-road.mov,
+# face, pose: dance-group.mov, classification: dogs.mp4
+INPUT_VIDEO="${1:-$ASSETS/videos/{VIDEO}}"
+if [ ! -f "$INPUT_VIDEO" ] && [[ "$INPUT_VIDEO" != rtsp://* ]]; then
     echo "[ERROR] Input video not found: $INPUT_VIDEO"
     exit 1
 fi
 
 # ─── Run pipeline.py ──────────────────────────────────────────────
 # MANDATORY: delegate to pipeline.py — do NOT embed gst-launch-1.0 inline
-POSTPROCESS_LIB="/usr/local/share/gstdxstream/lib/{POSTPROCESS_LIB}"
-python pipeline.py \
+python3 "$SCRIPT_DIR/pipeline.py" \
     --input "$INPUT_VIDEO" \
     --model "$MODEL_PATH" \
-    --postprocess-lib "$POSTPROCESS_LIB"
+    --postprocess-lib {POSTPROCESS_LIB}
 ```
 
 ---
@@ -464,42 +409,20 @@ python pipeline.py \
 
 ## Prerequisites
 
-### 1. dx-runtime and dx_stream
+### 1. DX-Stream 4.0 and the NPU runtime
 
 ```bash
-# Verify NPU is available
-dxrt-cli -s
-
-# Verify GStreamer plugin is registered
+# Verify the GStreamer plugin is registered
 gst-inspect-1.0 dxinfer
 ```
 
-If `dxinfer` is not found, install dx_stream:
+If `dxinfer` is not found, install the DX-Stream 4.0 deb or build it (see `docs/source/docs/02_DX-STREAM_Installation.md`, internal repository only).
+`dxinfer` also needs DX-RT v2 (`dxrt-v2`, `dxnio`) or, on DX-H1, `libdxvnpu`.
+
+### 2. Model Download
 
 ```bash
-cd ../../        # Navigate to dx_stream root
-./install.sh && ./build.sh
-```
-
-### 2. Python Virtual Environment (required for pipeline.py)
-
-The `pipeline.py` script imports `pydxs`, which is only available inside
-the dx_stream virtual environment.
-
-```bash
-# Activate the virtual environment (from dx_stream root)
-source ../../venv-dx_stream/bin/activate
-
-# Verify pydxs is importable
-python3 -c "import pydxs; print('pydxs OK')"
-```
-
-### 3. Model Download
-
-```bash
-# Auto-download (from dx_stream root)
-cd ../../
-./setup.sh --model="{MODEL}.dxnn"
+../../examples/setup.sh     # models -> examples/assets/models, videos -> examples/assets/videos
 ```
 
 ## How to Run
@@ -515,35 +438,30 @@ cd ../../
 bash run_{APP_NAME}.sh
 
 # With custom input video (use actual sample video path)
-bash run_{APP_NAME}.sh ../../assets/videos/dogs.mp4
+bash run_{APP_NAME}.sh ../../examples/assets/videos/dogs.mp4
 ```
 
 ### Option B: Python script
 
 ```bash
-# Activate venv first!
-source ../../venv-dx_stream/bin/activate
-
-# Use real paths — resolve model to absolute path for GStreamer
-MODEL_PATH="$(realpath ../../samples/models/{MODEL}.dxnn)"
+MODEL_PATH="$(realpath ../../examples/assets/models/{MODEL}.dxnn)"
 python3 pipeline.py \
-    --input ../../assets/videos/dogs.mp4 \
+    --input ../../examples/assets/videos/{VIDEO} \
     --model "$MODEL_PATH" \
-    --postprocess-lib /usr/local/share/gstdxstream/lib/{POSTPROCESS_LIB}
+    --postprocess-lib {POSTPROCESS_LIB}
 ```
 
 ### Model Path Resolution (GStreamer requires absolute paths)
 
 GStreamer `model-path` property requires an **absolute filesystem path**. In run scripts:
-1. Check `samples/models/<model>.dxnn` from dx_stream root
-2. Check `../dx_app/assets/models/<model>.dxnn` for shared models
-3. Use `realpath` to convert relative to absolute: `MODEL="$(realpath <relative_path>)"`
+1. Check `examples/assets/models/<model>.dxnn` from dx_stream root
+2. Use `realpath` to convert relative to absolute: `MODEL="$(realpath <relative_path>)"`
 
 ### Headless Mode (SSH / no display)
 
 ```bash
 python3 pipeline.py --input video.mp4 --model model.dxnn \
-    --postprocess-lib lib.so --headless
+    --postprocess-lib libdxpp_det_rows.so --headless
 ```
 
 ## Files
@@ -553,12 +471,12 @@ python3 pipeline.py --input video.mp4 --model model.dxnn \
 | `session.json` | Build metadata (timestamp, model, category) |
 | `README.md` | This file |
 | `pipeline.py` | Python GStreamer pipeline script |
-| `run_{APP_NAME}.sh` | Shell wrapper using `gst-launch-1.0` |
+| `run_{APP_NAME}.sh` | Shell wrapper that runs `pipeline.py` |
 
 ## Pipeline Diagram
 
 ```
-source → DxPreprocess → DxInfer → DxPostprocess → DxOsd → sink
+source → decodebin → dxinfer → dxtracker → dxosd → sink
 ```
 ````
 
@@ -566,92 +484,37 @@ source → DxPreprocess → DxInfer → DxPostprocess → DxOsd → sink
 
 ## Template: Custom Postprocess Library
 
-### meson.build
+A user postprocess .so implements `dxpp_postproc_entry()` from `dxpp/dxpp_postproc.h`
+(dx-postprocess, MIT; installed in `/opt/deepx/stream/include`). Start from the working
+sample `subprojects/dxpp/examples/custom_postprocess/custom_postprocess.c` and the
+interface rules in `docs/source/docs/04_Writing_Your_Own_Application.md` (user .so section, internal repository only). Do not invent a 3.x-style
+`PostProcess(...)` function or `function-name`.
 
-```meson
-project('postprocess_{model_lower}', 'cpp',
-  version: '1.0.0',
-  default_options: ['cpp_std=c++17'])
+```c
+#include <dxpp/dxpp_postproc.h>
 
-dxstream_dep = dependency('gstdxstream', required: true)
+static int my_create(const dxpp_model_view_t *m, const char *config_json, void **ctx);
+static int my_process(void *ctx, const dxpp_tensor_view_t *in, uint32_t n,
+                      const dxpp_result_view_t **out);
+static void my_destroy(void *ctx);
+static const char *my_last_error(void *ctx);
 
-shared_library('postprocess_{model_lower}',
-  'postprocess_{model_lower}.cpp',
-  dependencies: [dxstream_dep],
-  install: true,
-  install_dir: '/usr/local/share/gstdxstream/lib')
-```
-
-### postprocess_{model_lower}.cpp
-
-```cpp
-#include <cstdint>
-#include <cmath>
-#include <vector>
-#include <algorithm>
-
-// Include dx_stream postprocess headers
-#include "dx_stream_postprocess.h"
-
-static constexpr float CONFIDENCE_THRESHOLD = 0.5f;
-static constexpr float NMS_THRESHOLD = 0.45f;
-
-struct Detection {
-    float x, y, w, h;
-    float confidence;
-    int class_id;
+static const dxpp_postproc_t my_pp = {
+    sizeof(dxpp_postproc_t), my_create, my_process, my_destroy, my_last_error,
 };
 
-static std::vector<Detection> decode_outputs(
-    const float* output_data, int output_size,
-    int input_width, int input_height) {
-    std::vector<Detection> detections;
-    // Model-specific decoding logic here
-    return detections;
-}
-
-static void nms(std::vector<Detection>& detections, float threshold) {
-    // Non-maximum suppression implementation
-    std::sort(detections.begin(), detections.end(),
-        [](const Detection& a, const Detection& b) {
-            return a.confidence > b.confidence;
-        });
-    // IoU-based filtering
-}
-
-extern "C" void PostProcess(
-    DXInferOutputMeta* output_meta,
-    DXObjectMetaList* object_list,
-    int width, int height) {
-
-    const float* output = output_meta->output_data;
-    int output_size = output_meta->output_size;
-
-    auto detections = decode_outputs(output, output_size, width, height);
-    nms(detections, NMS_THRESHOLD);
-
-    for (const auto& det : detections) {
-        if (det.confidence < CONFIDENCE_THRESHOLD) continue;
-
-        DXObjectMeta obj = {};
-        obj.x = det.x;
-        obj.y = det.y;
-        obj.w = det.w;
-        obj.h = det.h;
-        obj.confidence = det.confidence;
-        obj.class_id = det.class_id;
-        object_list->push_back(obj);
-    }
-}
+DXPP_EXPORT const dxpp_postproc_t *dxpp_postproc_entry(void) { return &my_pp; }
 ```
+
+- `config_json` is `postprocess-params` converted to JSON.
+- Boxes are in model-input coordinates; `dxinfer` maps them back to the frame.
 
 ### Build Instructions
 
 ```bash
-cd dx_stream/custom_library/postprocess_library/<ModelName>/
-meson setup builddir
-ninja -C builddir
-sudo ninja -C builddir install
+gcc -shared -fPIC -fvisibility=hidden -I/opt/deepx/stream/include \
+    my_postprocess.c -o libmy_postprocess.so
+# use: dxinfer library-file-path=$PWD/libmy_postprocess.so postprocess-params=...
 ```
 
 ---
@@ -663,66 +526,54 @@ sudo ninja -C builddir install
 Simplest pattern. One source, one model, display output.
 
 ```bash
-gst-launch-1.0 urisourcebin uri=file:///path/video.mp4 ! decodebin ! \
-    dxpreprocess preprocess-id=1 resize-width=640 resize-height=640 ! \
-    queue max-size-buffers=1 ! \
-    dxinfer preprocess-id=1 inference-id=1 model-path=/path/model.dxnn ! \
-    queue max-size-buffers=1 ! \
-    dxpostprocess inference-id=1 \
-        library-file-path=/usr/local/share/gstdxstream/lib/libpostprocess_xxx.so \
-        function-name=PostProcess ! \
-    queue max-size-buffers=1 ! \
+gst-launch-1.0 filesrc location=/abs/video.mp4 ! decodebin ! \
+    dxinfer model-path=/abs/ssd-mobilenetv2-lite_300x300.dxnn keep-ratio=false \
+        library-file-path=libdxpp_det_rows.so postprocess-params=labels=voc ! \
     dxosd ! videoconvert ! fpsdisplaysink sync=false
 ```
 
-### Multi-Stream (Compositor Grid)
+### Multi-Stream (shared inference)
 
-Multiple sources, each with its own inference chain, composited into a grid.
-
-```bash
-# Each stream: source ! preprocess ! infer ! postprocess ! osd ! dxscale ! comp.sink_N
-# Compositor merges all streams with sink_N::xpos/ypos positioning
-```
+`dxinputselector` bundles N inputs into one `dxinfer`; `dxoutputselector` splits them back.
+Put a `queue` after each `out.src_N`; resize with `dxscale` after `dxoutputselector`.
+See `.deepx/instructions/gstreamer-pipeline.md` Pattern 3 and `examples/run_demo.sh 7 --print`.
 
 ### Tracking
 
-Add DxTracker after DxPostprocess for persistent object IDs.
-
 ```bash
-... ! dxpostprocess ... ! queue ! \
-    dxtracker config-file-path=tracker_config.json ! queue ! \
-    dxosd ! ...
+... ! dxinfer ... ! dxtracker ! dxosd ! ...
 ```
 
 ### Secondary Mode (Cascade)
 
-Primary detector → tee → secondary branches → DxGather → OSD.
-Use distinct preprocess-id/inference-id per branch.
+Primary `dxinfer inference-id=1` → `dxtracker` → secondary
+`dxinfer mode=secondary inference-id=2 target-inference-id=1` → `dxosd`.
+Several secondary models: `tee` → one branch per model → `dxgather` → `dxosd`.
 
-### RTSP (Input/Output Selector)
+### RTSP
 
-DxInputSelector round-robins N RTSP sources through one inference chain.
-DxOutputSelector routes results back to per-stream display.
+`rtspsrc location=rtsp://... ! decodebin` per camera into `dxinputselector`.
+`captureTime` in messages needs GStreamer 1.22+ and `rtspsrc add-reference-timestamp-meta=true`.
 
 ### Broker
 
-DxMsgConv + DxMsgBroker at pipeline end publishes results to Kafka/MQTT.
+`dxmsgconv ! dxmsgbroker broker-name=mqtt|kafka conn-info=host:port topic=<t>` at the end.
 
 ---
 
-## preprocess-id / inference-id Matching Guide
+## inference-id Guide
 
 ```
-DxPreprocess(preprocess-id=1) → DxInfer(preprocess-id=1, inference-id=1) → DxPostprocess(inference-id=1)
-DxPreprocess(preprocess-id=2) → DxInfer(preprocess-id=2, inference-id=2) → DxPostprocess(inference-id=2)
-DxPreprocess(preprocess-id=3) → DxInfer(preprocess-id=3, inference-id=3) → DxPostprocess(inference-id=3)
+dxinfer(inference-id=1)                                    [primary detector]
+dxinfer(mode=secondary, inference-id=2, target-inference-id=1)   [classifier on detector objects]
+dxinfer(mode=secondary, inference-id=3, target-inference-id=1, target-class-id=0)
 ```
 
 Rules:
-- Each DxPreprocess `preprocess-id` must match exactly one DxInfer `preprocess-id`
-- Each DxInfer `inference-id` must match exactly one DxPostprocess `inference-id`
-- In single network pipelines, use preprocess-id=1, inference-id=1
-- In secondary mode, use sequential IDs: primary=1, secondary_a=2, secondary_b=3
+- Give each `dxinfer` a distinct `inference-id` (objects and attributes carry it).
+- A secondary `dxinfer` selects its input objects with `target-inference-id`
+  (and optionally `target-class-id`, `min-object-width/height`).
+- There is no `preprocess-id`: preprocessing is inside `dxinfer`.
 
 ---
 
@@ -731,73 +582,67 @@ Rules:
 When `pipeline_category` is `cascaded`, the following are **MANDATORY** in addition
 to the standard single-model requirements. The E2E tests verify all of these:
 
-1. **`secondary-mode=true`** — set this property on the `dxpreprocess`, `dxinfer`,
-   and `dxpostprocess` elements that form the secondary inference stage. When
-   `secondary-mode=true`, `DxPreprocess` automatically extracts and preprocesses
-   individual object regions detected by the primary stage (ROI extraction is built in).
-   The test `test_pipeline_has_secondary_mode` checks for its presence.
+1. **`mode=secondary`** — set on the `dxinfer` of the secondary stage, with
+   `target-inference-id=<primary inference-id>`. `dxinfer` crops and preprocesses each
+   object from the primary stage itself (no separate ROI element).
 
-2. **Two `DxInfer` stages** — one for primary detection (e.g., yolo26n), one for
-   secondary classification (e.g., EfficientNet_Lite0).
+2. **Two `dxinfer` stages** — one for primary detection (e.g., ssd-mobilenetv2-lite), one for
+   secondary classification (e.g., mobilenetv1).
    The test `test_pipeline_has_two_inference_stages` verifies this.
 
 3. **`pipeline_category: "cascaded"`** in `session.json` — the test
    `test_session_json_pipeline_category_is_cascaded` checks for this exact value.
 
-4. **`tee` + `dxgather`** — branch the stream after `dxtracker` using GStreamer `tee`,
-   run secondary inference on each branch with `secondary-mode=true`, then merge
-   results with `dxgather` before `dxosd`.
+4. **`tee` + `dxgather`** (only with two or more secondary models) — branch the stream
+   after `dxtracker`, run one secondary `dxinfer` per branch, merge with `dxgather`
+   before `dxosd`.
 
 ### Cascaded Pipeline Pattern
 
 ```
-source → dxpreprocess → dxinfer → dxpostprocess [primary detection]
+source → decodebin → dxinfer(inference-id=1) [primary detection]
        → dxtracker
-       → tee name=t
-         t. → queue ! dxpreprocess(secondary-mode=true, preprocess-id=2)
-                    ! queue ! dxinfer(secondary-mode=true, preprocess-id=2, inference-id=2)
-                    ! queue ! dxpostprocess(secondary-mode=true, inference-id=2)
-                    ! queue ! gather.sink_0
-       → dxgather name=gather → dxosd → sink
+       → dxinfer(mode=secondary, inference-id=2, target-inference-id=1) [classification]
+       → dxosd → sink
 ```
 
-ROI extraction for secondary inference is handled **automatically** by `DxPreprocess`
-when `secondary-mode=true` — no separate ROI extraction element is required or exists.
+ROI extraction for secondary inference is handled **automatically** by `dxinfer`
+when `mode=secondary`.
 
-> **Reference implementation**: `dx_stream/pipelines/secondary_mode/run_secondary_mode.sh`
+> **Reference**: `docs/source/docs/Pipeline_Example/05_03_Secondary-Inference.md` (internal repository only)
 
 ### Cascaded session.json Example
 
 > **`model` field — CORRECT vs WRONG (R76):**
 >
 > ```
-> "model": "yolo26n"           ← CORRECT — the DXNN model name being deployed
+> "model": "ssd-mobilenetv2-lite_300x300" ← CORRECT — the DXNN model name being deployed
 > "model": "claude-sonnet-4.6" ← WRONG — AI agent's own model identifier
 > "model": "gpt-4.1"           ← WRONG — AI agent's own model identifier
 > "model": "gemini-pro"        ← WRONG — AI agent's own model identifier
 > ```
 >
-> The `model` field MUST contain the DX inference model name (e.g. `yolo26n`,
-> `EfficientNet_Lite0`), NOT the name of the AI coding assistant running this session.
+> The `model` field MUST contain the DX inference model name (e.g. `ssd-mobilenetv2-lite_300x300`,
+> `mobilenetv1_224x224`), NOT the name of the AI coding assistant running this session.
 
 ```jsonc
 {
   "session_id": "YYYYMMDD-HHMMSS_<model>_cascaded",
   "created_at": "<ISO-8601-with-timezone>",
-  "model": "yolo26n",
-  // ⚠ HARD ERROR: This is the DXNN model name deployed (e.g., "yolo26n", "EfficientNet_Lite0").
+  "model": "ssd-mobilenetv2-lite_300x300",
+  // ⚠ HARD ERROR: This is the DXNN model name deployed (e.g., "ssd-mobilenetv2-lite_300x300").
   // NOT the AI agent name. Writing "claude-sonnet-4.6", "gpt-4.1", or any AI model name
   // here will cause test_session_json_model_is_dx_model to FAIL.
   "pipeline_category": "cascaded",
   "task": "Object Detection + Classification",
-  "secondary_model": "EfficientNet_Lite0",
-  "postprocess_lib": "<libpostprocess_xxx.so>",
-  "secondary_postprocess_lib": "<libpostprocess_yyy.so>",
+  "secondary_model": "mobilenetv1_224x224",
+  "postprocess_lib": "libdxpp_det_rows.so",
+  "secondary_postprocess_lib": "libdxpp_cls_topk.so",
   "tracker": "<dxtracker|none>",
-  "input_size": "640x640",
+  "input_size": "300x300",
   "secondary_input_size": "224x224",
   "status": "complete",
-  "notes": "Primary: yolo26n detection; Secondary: EfficientNet_Lite0 classification"
+  "notes": "Primary: ssd-mobilenetv2-lite detection; Secondary: mobilenetv1 classification"
 }
 ```
 
@@ -819,7 +664,7 @@ Omitting any of these fields produces an incomplete cascaded `session.json`.
 
 Before outputting DONE for a cascaded session, verify ALL of the following exist:
 
-- [ ] `pipeline.py` — verify `secondary-mode=true` and two `DxInfer` stages are present
+- [ ] `pipeline.py` — verify `mode=secondary` and two `dxinfer` stages are present
 - [ ] `run_cascaded.sh` (or `run_<app>.sh`) — verify it delegates to `pipeline.py`
 - [ ] `session.json` — verify `pipeline_category="cascaded"` and `secondary_model` field are present
 - [ ] `README.md` — **MANDATORY** (`test_readme_md_exists` WILL FAIL without it; do NOT skip)
@@ -846,7 +691,7 @@ Do NOT skip this checklist. Do NOT treat it as optional.
 
 - [ ] `session.json` — build metadata (use template in "session.json Template" above)
 - [ ] `README.md` — how to run this pipeline (use template in "README.md Template" below)
-- [ ] `run_<app>.sh` — shell script wrapper using `gst-launch-1.0` (use template above)
+- [ ] `run_<app>.sh` — shell script wrapper that runs `pipeline.py` (use template above)
 - [ ] `pipeline.py` — Python GStreamer pipeline script (use template above)
 - [ ] `setup.sh` — environment setup (**MUST** detect/activate venv — see setup.sh template below)
 - [ ] `run.sh` — one-command launcher (**MUST** use real model/video paths — see run.sh template below)
@@ -858,19 +703,17 @@ Do NOT skip this checklist. Do NOT treat it as optional.
 Every `README.md` MUST contain ALL of the following sections. Missing sections
 are a test failure (`test_readme_has_pipeline_diagram`, `test_readme_has_files_section`):
 
-- [ ] **Prerequisites** — venv activation, GStreamer plugin check (`gst-inspect-1.0 dxinfer`), model download
+- [ ] **Prerequisites** — GStreamer plugin check (`gst-inspect-1.0 dxinfer`), model download
 - [ ] **How to Run** — `bash run_<app>.sh`, `python3 pipeline.py`, headless mode (`--headless`)
-- [ ] **Pipeline Diagram** — ASCII `→` chain showing element flow (e.g., `source → DxPreprocess → DxInfer → DxPostprocess → DxOsd → sink`)
+- [ ] **Pipeline Diagram** — ASCII `→` chain showing element flow (e.g., `source → decodebin → dxinfer → dxtracker → dxosd → sink`)
 - [ ] **Configuration Table** — model name, task, input size, postprocess library
 - [ ] **Files Table** — lists all generated artifacts: `pipeline.py`, `run_<app>.sh`, `session.json`, `README.md`, `setup.sh`, `run.sh`, `session.log`
 
 ### Conditional Files (create if applicable)
 
-- [ ] Model downloaded: `dx_stream/samples/models/<model>.dxnn`
-- [ ] Postprocess library: exists at `/usr/local/share/gstdxstream/lib/`
-- [ ] Config files (if using config-file-path mode): `dx_stream/configs/<Model>/`
-- [ ] Tracker config (if tracking): `dx_stream/configs/tracker_config.json`
-- [ ] Broker config (if broker): `dx_stream/configs/broker_kafka.cfg` or `broker_mqtt.cfg`
+- [ ] Model downloaded: `examples/assets/models/<model>.dxnn`
+- [ ] Postprocess library: `/opt/deepx/stream/lib/dxpp/` (or the user .so path)
+- [ ] Broker config (if broker): `/etc/dxstream/broker_mqtt.cfg` or `broker_kafka.cfg`
 
 ### Verification Step
 
@@ -976,12 +819,12 @@ For **cascaded** pipelines, add this self-check immediately before launching the
 pipeline, and log the result to `session.log`:
 
 ```bash
-grep -q "secondary-mode=true" pipeline.py \
-  && echo "[OK] secondary-mode=true found in pipeline.py" | tee -a session.log \
-  || { echo "[FAIL] secondary-mode=true missing — secondary stage not configured" | tee -a session.log; exit 1; }
+grep -q "mode=secondary" pipeline.py \
+  && echo "[OK] mode=secondary found in pipeline.py" | tee -a session.log \
+  || { echo "[FAIL] mode=secondary missing — secondary stage not configured" | tee -a session.log; exit 1; }
 ```
 
-This converts `session.log` into a self-verifying artifact: if `[OK] secondary-mode=true found`
+This converts `session.log` into a self-verifying artifact: if `[OK] mode=secondary found`
 appears in the log, it confirms the secondary inference stage is correctly configured.
 
 #### ⛔ CASCADED HARD GATE — Pre-DONE self-check (R83)
@@ -993,9 +836,9 @@ Before outputting `[DX-AGENT-DEV: DONE ...]`, run this compound self-check and p
 ```bash
 # ⛔ CASCADED MANDATORY CHECK — paste output into conversation before DONE (R83)
 echo "=== Cascaded mandatory checks ===" | tee -a session.log
-grep -q "secondary-mode=true" pipeline.py \
-  && echo "[MANDATORY-OK] secondary-mode=true present in pipeline.py" | tee -a session.log \
-  || { echo "[MANDATORY-FAIL] secondary-mode=true ABSENT — secondary stage not configured" | tee -a session.log; exit 1; }
+grep -q "mode=secondary" pipeline.py \
+  && echo "[MANDATORY-OK] mode=secondary present in pipeline.py" | tee -a session.log \
+  || { echo "[MANDATORY-FAIL] mode=secondary ABSENT — secondary stage not configured" | tee -a session.log; exit 1; }
 grep -q "pipeline.py" run_cascaded*.sh run_*.sh 2>/dev/null \
   && echo "[MANDATORY-OK] run script delegates to pipeline.py" | tee -a session.log \
   || { echo "[MANDATORY-FAIL] run script uses inline gst-launch — do NOT emit DONE" | tee -a session.log; exit 1; }
@@ -1006,7 +849,7 @@ echo "[MANDATORY-ALL-OK] All cascaded checks passed" | tee -a session.log
 ```
 
 This check catches the three most common cascaded regressions:
-- Missing `secondary-mode=true` (secondary inference stage not properly configured)
+- Missing `mode=secondary` (secondary inference stage not properly configured)
 - Inline `gst-launch-1.0` in run script (agent wrote self-contained launcher instead of delegating)
 - Missing `--output`/`tee` recording (agent omitted the output recording code path)
 
@@ -1023,48 +866,22 @@ This check catches the three most common cascaded regressions:
 set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# --- 1. Virtual environment detection & activation ---
-# Search upward for dx_stream or dx-runtime shared venv
-STREAM_VENV=""
-RUNTIME_VENV=""
-_search="$SCRIPT_DIR"
-for _i in 1 2 3 4 5; do
-    _search="$(dirname "$_search")"
-    [ -d "$_search/venv-dx_stream" ] && STREAM_VENV="$_search/venv-dx_stream" && break
-    [ -d "$_search/venv-dx-runtime" ] && RUNTIME_VENV="$_search/venv-dx-runtime"
-done
+# --- 1. Python: system python with PyGObject (gi) ---
+python3 -c "import gi; gi.require_version('Gst', '1.0')" 2>/dev/null \
+    && echo "[OK] PyGObject available" \
+    || echo "[WARN] PyGObject missing: sudo apt install python3-gi gir1.2-gstreamer-1.0"
 
-LOCAL_VENV="$SCRIPT_DIR/.venv"
-
-if [ -n "$STREAM_VENV" ]; then
-    echo "[INFO] Activating dx_stream venv: $STREAM_VENV"
-    source "$STREAM_VENV/bin/activate"
-elif [ -n "$RUNTIME_VENV" ]; then
-    echo "[INFO] Activating dx-runtime venv: $RUNTIME_VENV"
-    source "$RUNTIME_VENV/bin/activate"
-elif [ -d "$LOCAL_VENV" ]; then
-    echo "[INFO] Activating local venv: $LOCAL_VENV"
-    source "$LOCAL_VENV/bin/activate"
-else
-    echo "[INFO] Creating local venv at $LOCAL_VENV ..."
-    python3 -m venv "$LOCAL_VENV"
-    source "$LOCAL_VENV/bin/activate"
-    pip install --upgrade pip
-fi
-
-# --- 2. Verify GStreamer plugins ---
-gst-inspect-1.0 dxinfer >/dev/null 2>&1 && echo "[OK] DxInfer plugin available" || {
-    echo "[WARN] DxInfer plugin not found. Run: cd $(cd "$SCRIPT_DIR/../.." && pwd) && ./install.sh"
+# --- 2. Verify GStreamer plugin ---
+gst-inspect-1.0 dxinfer >/dev/null 2>&1 && echo "[OK] dxinfer available" || {
+    echo "[WARN] dxinfer not found. Install the DX-Stream 4.0 deb or see docs/source/docs/02_DX-STREAM_Installation.md (internal repository only)"
 }
 
-# --- 3. Download model (if not present) ---
+# --- 3. Download example models and videos (if not present) ---
+DX_STREAM_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 MODEL_NAME="{MODEL}"
-MODEL_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)/samples/models"
-if [ ! -f "$MODEL_DIR/${MODEL_NAME}.dxnn" ]; then
-    echo "[INFO] Downloading model: $MODEL_NAME"
-    (cd "$SCRIPT_DIR/../.." && ./setup.sh --model="${MODEL_NAME}.dxnn") || {
-        echo "[WARN] Model download failed. Download manually."
-    }
+if [ ! -f "$DX_STREAM_ROOT/examples/assets/models/${MODEL_NAME}.dxnn" ]; then
+    echo "[INFO] Downloading example models and videos"
+    "$DX_STREAM_ROOT/examples/setup.sh" || echo "[WARN] Download failed. Download manually."
 fi
 
 echo "[INFO] Setup complete. Run: bash run.sh"
@@ -1082,27 +899,19 @@ echo "[INFO] Setup complete. Run: bash run.sh"
 set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# --- Activate venv ---
-source "$SCRIPT_DIR/setup.sh" 2>/dev/null || true
-
 # --- Default paths ---
 # Model (absolute path required by GStreamer)
 DX_STREAM_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-SRC_DIR="$DX_STREAM_ROOT/dx_stream"
-DEFAULT_MODEL="${SRC_DIR}/samples/models/{MODEL}.dxnn"
-# Video input
-DEFAULT_VIDEO="${SRC_DIR}/samples/videos/{VIDEO}"
+ASSETS="$DX_STREAM_ROOT/examples/assets"
+DEFAULT_MODEL="${ASSETS}/models/{MODEL}.dxnn"
+DEFAULT_VIDEO="${ASSETS}/videos/{VIDEO}"
 
 MODEL="${1:-$DEFAULT_MODEL}"
 VIDEO="${2:-$DEFAULT_VIDEO}"
 
 if [ ! -f "$MODEL" ]; then
     echo "[ERROR] Model not found: $MODEL"
-    echo "Usage: bash run.sh [model_path] [video_path]"
-    echo ""
-    echo "Model locations:"
-    echo "  dx_stream: ${SRC_DIR}/samples/models/{MODEL}.dxnn"
-    echo "  dx_app:    ${DX_STREAM_ROOT}/../dx_app/assets/models/{MODEL}.dxnn"
+    echo "Usage: bash run.sh [model_path] [video_path]  (run ./setup.sh first)"
     exit 1
 fi
 

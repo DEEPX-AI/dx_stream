@@ -19,6 +19,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -32,37 +33,44 @@ from typing import List, Optional, Tuple
 # ---------------------------------------------------------------------------
 
 DX_ELEMENTS = [
-    "dxpreprocess", "dxinfer", "dxpostprocess", "dxtracker",
-    "dxosd", "dxgather", "dxinputselector", "dxoutputselector",
-    "dxrate", "dxmsgconv", "dxmsgbroker", "dxscale", "dxconvert",
+    "dxinfer", "dxtracker", "dxosd", "dxgather", "dxinputselector",
+    "dxoutputselector", "dxmsgconv", "dxmsgbroker", "dxscale", "dxconvert",
+    "dxvnpudec", "dxvnpuenc",
 ]
 
-POSTPROCESS_LIB_DIR = "/usr/local/share/gstdxstream/lib"
+# 3.x elements and properties removed in 4.0 (docs/source/docs/Elements/, internal repository only)
+REMOVED_ELEMENTS = {
+    "dxpreprocess": "preprocessing is inside dxinfer",
+    "dxpostprocess": "use dxinfer library-file-path/postprocess-params",
+    "dxrate": "use videorate max-rate=N drop-only=true",
+    "dxvnpuoverlay": "use dxosd",
+}
+REMOVED_PROPS = {
+    "preprocess-id": "use dxinfer inference-id/target-inference-id",
+    "secondary-mode": "use dxinfer mode=secondary",
+    "function-name": "use dxpp_postproc_entry() in the user .so",
+    "inference-timeout": "the backend now detects a non-responding device",
+}
 
-# Known valid models from model_list.json v2.3.0
+POSTPROCESS_LIB_DIR = "/opt/deepx/stream/lib/dxpp"
+
+# Example models downloaded by examples/setup.sh
 KNOWN_MODELS = [
-    "efficientnet-lite0_256x256.dxnn", "scrfd-500m_640x640.dxnn", "yolov5-s_640x640_ppu.dxnn",
-    "yolov5-s-face_640x640.dxnn", "yolo26-n_640x640.dxnn", "yolo26-n-pose_640x640.dxnn",
-    "yolo26-n-seg_640x640.dxnn", "yolov5-s_640x640.dxnn", "yolov7_640x640.dxnn", "yolov8-n_640x640.dxnn",
-    "yolov9-s_640x640.dxnn", "yolox-s_640x640.dxnn", "yolo11-n_640x640.dxnn", "yolov8-m-pose_640x640.dxnn",
+    "ssd-mobilenetv2-lite_300x300.dxnn", "ulfgfd-rfb_240x320.dxnn",
+    "centerpose_repvgg-a0_416x416.dxnn", "yolact_regnet-x800mf_512x512.dxnn",
+    "deeplabv3plus_mobilenetv2_512x512.dxnn", "fastdepth_224x224.dxnn",
+    "mobilenetv1_224x224.dxnn",
 ]
 
-# Model-to-postprocess mapping
+# Model-to-postprocess mapping (examples/run_demo.sh)
 POSTPROCESS_MAP = {
-    "EfficientNet_Lite0": "libpostprocess_object_class.so",
-    "SCRFD500M": "libpostprocess_scrfd500m.so",
-    "YoloV5S_PPU": "libpostprocess_ppu.so",
-    "YOLOv5s_Face": "libpostprocess_yolov5s_face.so",
-    "yolo26n": "libpostprocess_yolo26od.so",
-    "yolo26n-pose": "libpostprocess_yolo26pose.so",
-    "yolo26n-seg": "libpostprocess_yolo26seg.so",
-    "YoloV5S": "libpostprocess_yolov5s_6.so",
-    "YoloV7": "libpostprocess_yolov7.so",
-    "YoloV8N": "libpostprocess_yolov8n.so",
-    "YoloV9S": "libpostprocess_yolov9s.so",
-    "YoloXS": "libpostprocess_yoloxs.so",
-    "YOLOV11N": "libpostprocess_yolov11.so",
-    "yolov8m_pose": "libpostprocess_yolov8m_pose.so",
+    "ssd-mobilenetv2-lite_300x300": "libdxpp_det_rows.so",
+    "ulfgfd-rfb_240x320": "libdxpp_det_rows.so",
+    "centerpose_repvgg-a0_416x416": "libdxpp_pose_center.so",
+    "yolact_regnet-x800mf_512x512": "libdxpp_inst_proto.so",
+    "deeplabv3plus_mobilenetv2_512x512": "libdxpp_seg_map.so",
+    "fastdepth_224x224": "libdxpp_depth_map.so",
+    "mobilenetv1_224x224": "libdxpp_cls_topk.so",
 }
 
 
@@ -130,26 +138,22 @@ class ValidationResult:
 def extract_pipeline_strings(content: str) -> List[str]:
     """Extract gst-launch-1.0 pipeline strings from shell script content."""
     pipelines = []
-    # Match multiline gst-launch-1.0 commands (backslash-continued lines)
-    pattern = re.compile(
-        r'gst-launch-1\.0\s+(.*?)(?:\n[^\\\n]|\Z)',
-        re.DOTALL
-    )
-    for match in pattern.finditer(content):
-        raw = match.group(1)
-        # Join backslash-continued lines
-        joined = re.sub(r'\\\s*\n\s*', ' ', raw)
-        # Remove shell comments
-        joined = re.sub(r'#[^\n]*', '', joined)
-        pipelines.append(joined.strip())
+    # Join backslash-continued lines (shell, and Python explicit continuation)
+    content = re.sub(r'\\[ \t]*\r?\n[ \t]*', ' ', content)
 
-    # Also extract pipeline_str = "..." assignments in Python
+    for match in re.finditer(r'gst-launch-1\.0\s+([^\n]*)', content):
+        # Remove shell comments
+        pipelines.append(re.sub(r'\s#.*', '', match.group(1)).strip())
+
+    # pipeline = "a" "b" / ("a"\n "b") / "a" + "b": concatenate the literals
+    lit = r'[rfbu]{0,2}(?:"[^"\n]*"|\'[^\'\n]*\')'
     py_pattern = re.compile(
-        r'(?:pipeline_str|pipeline|PIPELINE)\s*=\s*["\'](.+?)["\']',
-        re.DOTALL
+        rf'(?:pipeline_str|pipeline|PIPELINE)\s*=\s*\(?\s*(?![rfbu]{{0,2}}("""|\'\'\'))'
+        rf'({lit}(?:\s*\+?\s*{lit})*)'
     )
     for match in py_pattern.finditer(content):
-        pipelines.append(match.group(1).strip())
+        parts = re.findall(r'"([^"\n]*)"|\'([^\'\n]*)\'', match.group(2))
+        pipelines.append(''.join(a or b for a, b in parts).strip())
 
     # Also extract f-string or multi-line string pipeline definitions
     fstr_pattern = re.compile(
@@ -183,6 +187,10 @@ def check_syntax(script_path: str, result: ValidationResult):
     ext = os.path.splitext(script_path)[1]
 
     if ext == ".sh" or script_path.endswith(".sh"):
+        if not shutil.which("bash"):
+            result.add(Severity.INFO, "syntax",
+                       "bash not found, shell syntax check skipped")
+            return
         proc = subprocess.run(
             ["bash", "-n", script_path],
             capture_output=True, text=True
@@ -210,56 +218,43 @@ def check_syntax(script_path: str, result: ValidationResult):
 
 
 # ---------------------------------------------------------------------------
-# Check 2: Preprocess-ID / Inference-ID Consistency
+# Check 2: Removed 3.x constructs / Inference-ID Consistency
 # ---------------------------------------------------------------------------
 
 def check_id_matching(pipeline_str: str, result: ValidationResult):
-    """Verify preprocess-id and inference-id consistency across elements."""
-    preprocess_elems = extract_element_props(pipeline_str, "dxpreprocess")
+    """Flag 3.x elements/properties and check secondary target-inference-id."""
+    lower = pipeline_str.lower()
+    for elem, hint in REMOVED_ELEMENTS.items():
+        if re.search(rf'\b{elem}\b', lower):
+            result.add(Severity.ERROR, "v3-removed",
+                       f"{elem} was removed in 4.0 — {hint}")
+    for prop, hint in REMOVED_PROPS.items():
+        if prop + "=" in lower:
+            result.add(Severity.ERROR, "v3-removed",
+                       f"{prop} was removed in 4.0 — {hint}")
+
     infer_elems = extract_element_props(pipeline_str, "dxinfer")
-    postprocess_elems = extract_element_props(pipeline_str, "dxpostprocess")
-
-    if not infer_elems:
-        # May use config-file-path mode — warn but don't error
-        if "dxinfer" in pipeline_str.lower():
-            result.add(Severity.WARNING, "id-match",
-                       "DxInfer found but no inline properties — "
-                       "may be using config-file-path mode")
-        return
-
-    # Check preprocess-id matching: DxPreprocess → DxInfer
-    for pp in preprocess_elems:
-        pp_id = pp.get("preprocess-id", "0")
-        matching = [i for i in infer_elems
-                    if i.get("preprocess-id", "0") == pp_id]
-        if not matching:
-            result.add(Severity.ERROR, "id-match",
-                       f"DxPreprocess preprocess-id={pp_id} has no "
-                       f"matching DxInfer")
-
-    # Check inference-id matching: DxInfer → DxPostprocess
+    ids = [i.get("inference-id", "0") for i in infer_elems]
+    if len(set(ids)) != len(ids):
+        result.add(Severity.ERROR, "id-match",
+                   f"dxinfer inference-id values are not unique: {ids}")
+    primary_ids = {i.get("inference-id", "0") for i in infer_elems
+                   if i.get("mode", "primary") == "primary"}
     for inf in infer_elems:
-        inf_id = inf.get("inference-id", "0")
-        matching = [p for p in postprocess_elems
-                    if p.get("inference-id", "0") == inf_id]
-        if not matching:
-            result.add(Severity.ERROR, "id-match",
-                       f"DxInfer inference-id={inf_id} has no "
-                       f"matching DxPostprocess")
-
-    # Reverse check: DxInfer preprocess-id should have a DxPreprocess
-    for inf in infer_elems:
-        pp_id = inf.get("preprocess-id", "0")
-        matching = [p for p in preprocess_elems
-                    if p.get("preprocess-id", "0") == pp_id]
-        if not matching:
+        if inf.get("mode") != "secondary":
+            continue
+        target = inf.get("target-inference-id")
+        if target is None:
             result.add(Severity.WARNING, "id-match",
-                       f"DxInfer preprocess-id={pp_id} has no "
-                       f"matching DxPreprocess (may use config-file-path)")
+                       "secondary dxinfer has no target-inference-id")
+        elif target not in primary_ids:
+            result.add(Severity.ERROR, "id-match",
+                       f"secondary dxinfer target-inference-id={target} has "
+                       f"no primary dxinfer with that inference-id")
 
     if not result.errors:
         result.add(Severity.INFO, "id-match",
-                   "Preprocess-ID / Inference-ID consistency OK")
+                   "No 3.x constructs; inference-id consistency OK")
 
 
 # ---------------------------------------------------------------------------
@@ -267,24 +262,13 @@ def check_id_matching(pipeline_str: str, result: ValidationResult):
 # ---------------------------------------------------------------------------
 
 def check_queue_placement(pipeline_str: str, result: ValidationResult):
-    """Verify queue elements between consecutive dx_stream elements."""
-    # Split by '!' to get element chain
-    parts = [p.strip() for p in pipeline_str.split("!")]
-    dx_lower = [e.lower() for e in DX_ELEMENTS]
-
-    violations = []
-    for i in range(len(parts) - 1):
-        current = parts[i].split()[0].lower() if parts[i].split() else ""
-        next_elem = parts[i + 1].split()[0].lower() if parts[i + 1].split() else ""
-
-        if current in dx_lower and next_elem in dx_lower:
-            violations.append((current, next_elem))
-
-    for cur, nxt in violations:
-        result.add(Severity.ERROR, "queue-placement",
-                   f"Missing queue between {cur} and {nxt}")
-
-    if not violations:
+    """Each dxoutputselector src pad and tee branch should start with a queue."""
+    violations = re.findall(r'(\w+\.(?:src_\d+)?)\s*!\s*(\S+)', pipeline_str)
+    bad = [(pad, nxt) for pad, nxt in violations if nxt != "queue"]
+    for pad, nxt in bad:
+        result.add(Severity.WARNING, "queue-placement",
+                   f"Branch {pad} goes to {nxt} without a queue")
+    if not bad:
         result.add(Severity.INFO, "queue-placement",
                    "Queue placement OK")
 
@@ -305,19 +289,10 @@ def check_absolute_paths(pipeline_str: str, result: ValidationResult):
                            f"model-path uses variable: {model_path}")
             elif not os.path.isabs(model_path):
                 result.add(Severity.ERROR, "abs-path",
-                           f"DxInfer model-path is not absolute: {model_path}")
+                           f"dxinfer model-path is not absolute: {model_path}")
 
-    postprocess_elems = extract_element_props(pipeline_str, "dxpostprocess")
-    for pp in postprocess_elems:
-        lib_path = pp.get("library-file-path", "")
-        if lib_path:
-            if lib_path.startswith("$"):
-                result.add(Severity.INFO, "abs-path",
-                           f"library-file-path uses variable: {lib_path}")
-            elif not os.path.isabs(lib_path):
-                result.add(Severity.ERROR, "abs-path",
-                           f"DxPostprocess library-file-path is not absolute: "
-                           f"{lib_path}")
+    # library-file-path may be a bare dxpp name (looked up in DXPP_MODULE_PATH,
+    # then POSTPROCESS_LIB_DIR) or an absolute path; nothing to check here.
 
 
 # ---------------------------------------------------------------------------
@@ -328,7 +303,7 @@ def check_model_paths(pipeline_str: str, content: str,
                       model_dir: Optional[str], result: ValidationResult):
     """Validate model paths against the known model list and filesystem."""
     # Extract model file references from content (both inline and variable)
-    model_refs = re.findall(r'(\w+\.dxnn)', content)
+    model_refs = re.findall(r'([\w.-]+\.dxnn)', content)
     if not model_refs:
         result.add(Severity.INFO, "model-path", "No .dxnn references found")
         return
@@ -337,7 +312,7 @@ def check_model_paths(pipeline_str: str, content: str,
         # Check against known model list
         if model_name not in KNOWN_MODELS:
             result.add(Severity.WARNING, "model-path",
-                       f"Model '{model_name}' not in model_list.json registry")
+                       f"Model '{model_name}' not one of the examples/setup.sh models")
 
         # Check filesystem existence if model_dir given
         if model_dir:
@@ -348,7 +323,6 @@ def check_model_paths(pipeline_str: str, content: str,
 
     # Check model-to-postprocess consistency
     infer_elems = extract_element_props(pipeline_str, "dxinfer")
-    postprocess_elems = extract_element_props(pipeline_str, "dxpostprocess")
 
     for inf in infer_elems:
         model_path = inf.get("model-path", "")
@@ -366,17 +340,12 @@ def check_model_paths(pipeline_str: str, content: str,
         if not expected_lib:
             continue
 
-        # Try to find matching postprocess element
-        inf_id = inf.get("inference-id", "0")
-        matching_pp = [p for p in postprocess_elems
-                       if p.get("inference-id", "0") == inf_id]
-        for pp in matching_pp:
-            lib_path = pp.get("library-file-path", "")
-            if lib_path and expected_lib not in lib_path:
-                result.add(Severity.WARNING, "model-postprocess",
-                           f"Model '{model_basename}' expects "
-                           f"'{expected_lib}' but postprocess uses "
-                           f"'{os.path.basename(lib_path)}'")
+        lib_path = inf.get("library-file-path", "")
+        if lib_path and expected_lib not in lib_path:
+            result.add(Severity.WARNING, "model-postprocess",
+                       f"Model '{model_basename}' expects "
+                       f"'{expected_lib}' but library-file-path is "
+                       f"'{os.path.basename(lib_path)}'")
 
 
 # ---------------------------------------------------------------------------
@@ -418,16 +387,16 @@ def check_required_files(script_path: str, content: str,
 
 def check_rtsp_patterns(pipeline_str: str, content: str,
                         result: ValidationResult):
-    """Check RTSP-specific requirements (DxRate, DxInputSelector)."""
+    """Check RTSP-specific requirements (rate limit, selector pairing)."""
     has_rtsp = "rtsp://" in content.lower() or "rtspsrc" in content.lower()
     if not has_rtsp:
         return
 
-    has_dxrate = "dxrate" in pipeline_str.lower()
-    if not has_dxrate:
-        result.add(Severity.WARNING, "rtsp",
-                   "RTSP source detected but no DxRate element — "
-                   "frames may accumulate and cause OOM")
+    if "videorate" not in pipeline_str.lower():
+        result.add(Severity.INFO, "rtsp",
+                   "RTSP source without videorate — add "
+                   "'videorate max-rate=N drop-only=true' if the camera "
+                   "rate is higher than inference throughput")
 
     # Check for DxInputSelector/DxOutputSelector pairing
     has_input_sel = "dxinputselector" in pipeline_str.lower()
@@ -492,12 +461,12 @@ def check_element_ordering(pipeline_str: str, result: ValidationResult):
              if p.strip()]
 
     invalid_sequences = [
-        ("dxinfer", "dxtracker",
-         "DxTracker must follow DxPostprocess, not DxInfer"),
-        ("dxpostprocess", "dxmsgbroker",
-         "DxMsgBroker must follow DxMsgConv, not DxPostprocess directly"),
-        ("dxinfer", "dxosd",
-         "DxOsd must follow DxPostprocess, not DxInfer"),
+        ("dxinfer", "dxmsgbroker",
+         "dxmsgbroker must follow dxmsgconv, not dxinfer directly"),
+        ("dxtracker", "dxmsgbroker",
+         "dxmsgbroker must follow dxmsgconv, not dxtracker directly"),
+        ("dxosd", "dxtracker",
+         "dxtracker must come before dxosd"),
     ]
 
     for i in range(len(parts) - 1):
@@ -672,6 +641,9 @@ def parse_args():
 
 
 def main():
+    # Messages contain non-ASCII text; don't crash on a cp949 console.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(errors="replace")
     args = parse_args()
 
     result = validate(

@@ -29,28 +29,31 @@ Before building any pipeline, verify:
      system reboot is required, then STOP. NEVER proceed with code generation while sanity check is failing.
      NEVER mark this check as "done" when it actually failed.
 2. **GStreamer plugins**: `gst-inspect-1.0 dxinfer` — must show element details
-3. **Postprocess libraries**: `ls /usr/local/share/gstdxstream/lib/libpostprocess_*.so`
+3. **Postprocess libraries**: `ls /opt/deepx/stream/lib/dxpp/libdxpp_*.so`
 
 ## Phase 1: Understand
 
 <!-- INTERACTION: vision_task -->
 **Ask:** "What vision task are you targeting?"
-- Object detection (YOLO family, general)
-- Face detection (SCRFD500M, YOLOv5s_Face)
-- Pose estimation (yolo26n-pose, yolov8m_pose)
-- Semantic segmentation (yolo26n-seg)
-- Classification (EfficientNet_Lite0)
+- Object detection (ssd-mobilenetv2-lite)
+- Face detection (ulfgfd-rfb)
+- Pose estimation (centerpose)
+- Instance segmentation (yolact)
+- Semantic segmentation (deeplabv3plus)
+- Depth estimation (fastdepth)
+- Classification (mobilenetv1)
+- Other models (e.g. YOLO family): need a user postprocess .so (`dxpp_postproc_entry`)
 
 <!-- INTERACTION: input_type -->
 **Ask:** "What is your input source?"
-- Local video file (urisourcebin + decodebin)
+- Local video file (filesrc + decodebin)
 - USB camera (v4l2src)
-- RTSP stream (urisourcebin with rtsp:// URI)
+- RTSP stream (rtspsrc + decodebin)
 
 <!-- INTERACTION: tracker_type -->
-**Ask (if tracking needed):** "Which tracker configuration?"
-- OC-SORT (default, recommended for most cases)
-- Custom tracker config
+**Ask (if tracking needed):** "Which tracker settings?"
+- OC-SORT defaults (recommended)
+- Tuned `dxtracker` properties (`det-thresh`, `max-age`, `min-hits`, `iou-threshold`, ...)
 
 <!-- INTERACTION: additional_features -->
 **Ask:** "Any additional features?"
@@ -61,23 +64,13 @@ Before building any pipeline, verify:
 
 ### PPU Model Pipeline (MANDATORY if PPU detected)
 
-If the model was compiled with PPU, the pipeline topology is simplified:
+In 4.0 a PPU model runs only with `dxinfer infer-backend=vnpu` (DX-H1). Its output
+tensors are PPU records (`DXPP_DTYPE_BBOX/FACE/POSE`); no built-in dxpp library decodes
+them, so a user postprocess .so (`dxpp_postproc_entry`, `docs/source/docs/04_Writing_Your_Own_Application.md`, internal repository only) is required:
 
-**Standard pipeline** (non-PPU):
 ```
-source ! dxpreprocess ! dxinfer ! dxpostprocess ! dxosd ! sink
+source ! decodebin ! dxinfer infer-backend=vnpu library-file-path=/abs/libmy_ppu.so ! dxosd ! sink
 ```
-
-**PPU pipeline** (post-processing embedded in .dxnn):
-```
-source ! dxpreprocess ! dxinfer ! dxosd ! sink
-```
-
-Key differences for PPU pipelines:
-1. `DxPostprocess` element is omitted or uses a pass-through library
-2. No separate `library-file-path` for postprocess `.so` needed
-3. Output tensors are already decoded detections `[x1,y1,x2,y2,conf,cls]`
-4. If tracking is needed, `DxTracker` still works after `DxInfer` directly
 
 ### Existing Pipeline Check (MANDATORY)
 
@@ -100,12 +93,14 @@ Select the appropriate pattern from the 5 categories:
 
 | Category | Core Pattern |
 |---|---|
-| single_network | `source ! dxpreprocess ! queue ! dxinfer ! queue ! dxpostprocess ! queue ! dxosd ! sink` |
-| tracking | `source ! dxpreprocess ! queue ! dxinfer ! queue ! dxpostprocess ! queue ! dxtracker ! queue ! dxosd ! sink` |
-| multi_stream | `N x (source ! preprocess ! infer ! postprocess ! osd ! dxscale) ! compositor ! sink` |
-| secondary_mode | `source ! primary_chain ! tee name=t ! t. ! secondary_chain_A ! gather.sink_0  t. ! secondary_chain_B ! gather.sink_1  dxgather name=gather ! dxosd ! sink` |
-| rtsp | `N x (urisourcebin rtsp:// ! in.sink_N)  dxinputselector name=in ! inference_chain ! dxoutputselector name=out  N x (out.src_N ! dxscale ! comp.sink_N)  compositor ! sink` |
-| broker | `source ! dxpreprocess ! queue ! dxinfer ! queue ! dxpostprocess ! queue ! dxmsgconv ! queue ! dxmsgbroker` |
+| single_network | `source ! decodebin ! dxinfer ! dxosd ! sink` |
+| tracking | `source ! decodebin ! dxinfer ! dxtracker ! dxosd ! sink` |
+| multi_stream | `N x (source ! decodebin ! in.sink_N)  dxinputselector name=in ! dxinfer ! dxoutputselector name=out  N x (out.src_N ! queue ! dxosd ! dxscale ! comp.sink_N)  compositor name=comp ! sink` |
+| secondary_mode | `source ! decodebin ! dxinfer inference-id=1 ! dxtracker ! tee name=t  t. ! queue ! dxinfer mode=secondary inference-id=2 target-inference-id=1 ! g.sink_0  t. ! queue ! dxinfer mode=secondary inference-id=3 target-inference-id=1 ! g.sink_1  dxgather name=g ! dxosd ! sink` |
+| rtsp | `N x (rtspsrc location=rtsp://... ! decodebin ! in.sink_N)  dxinputselector name=in ! dxinfer ! dxoutputselector name=out  N x (out.src_N ! queue ! ...)` |
+| broker | `source ! decodebin ! dxinfer ! dxtracker ! dxmsgconv ! dxmsgbroker` |
+
+With one secondary model, skip `tee`/`dxgather`: `... ! dxtracker ! dxinfer mode=secondary ... ! dxosd`.
 
 ### 3b. Create Pipeline Script
 
@@ -116,17 +111,18 @@ Create one of:
 ### 3c. Custom Postprocess (if needed)
 
 If the model requires a custom postprocess library not already available:
-1. Create `postprocess.cpp` and `postprocess.h`
-2. Create `meson.build` for the library
-3. Build with `meson setup builddir && ninja -C builddir`
+1. Start from `subprojects/dxpp/examples/custom_postprocess/custom_postprocess.c`
+2. Implement `dxpp_postproc_entry()` (`dxpp/dxpp_postproc.h`, rules in `docs/source/docs/04_Writing_Your_Own_Application.md`, internal repository only)
+3. Build: `gcc -shared -fPIC -fvisibility=hidden -I/opt/deepx/stream/include x.c -o libx.so`
+4. Use with `dxinfer library-file-path=/abs/libx.so postprocess-params=...`
 
 ## Phase 4: Code Cleanup
 
-- Verify preprocess-id matching between DxPreprocess and DxInfer
-- Verify inference-id matching between DxInfer and DxPostprocess
-- Ensure queue elements between every processing stage
+- No 3.x elements/properties (`dxpreprocess`, `dxpostprocess`, `dxrate`, `preprocess-id`, `secondary-mode`, `function-name`)
+- Distinct `inference-id` per `dxinfer`; secondary `target-inference-id` matches a primary
+- `queue` at the start of each `dxoutputselector`/`tee` branch
 - Validate model-path is absolute or correctly resolved
-- Confirm library-file-path for DxPostprocess is absolute
+- `library-file-path` is a dxpp name or an absolute user .so path
 
 ## Phase 5: Validate
 
@@ -154,23 +150,25 @@ Deliver to user:
 
 | Artifact | Path |
 |---|---|
-| Pipeline scripts | `dx_stream/pipelines/<category>/` |
-| Postprocess libraries | `dx_stream/custom_library/postprocess_library/<ModelName>/` |
-| Config files | `dx_stream/configs/<ModelName>/` |
-| Sample models | `dx_stream/samples/models/` |
-| Sample videos | `dx_stream/samples/videos/` |
+| Generated sessions | `dx-agent-dev/<session_id>/` |
+| Example pipelines | `examples/run_demo.sh` (`--print`), `docs/source/docs/Pipeline_Example/` (internal repository only) |
+| dxpp libraries | `/opt/deepx/stream/lib/dxpp/` |
+| Broker configs | `/etc/dxstream/broker_{mqtt,kafka}.cfg` |
+| Example models | `examples/assets/models/` |
+| Sample videos | `examples/assets/videos/` |
 
 ## Task-Aware Sample Video Selection
 
 When building pipeline scripts, select sample videos that match the model's
-vision task. Do NOT always default to `boat.mp4`.
+vision task (same as `examples/run_demo.sh`).
 
 | Task | Recommended Sample Video | Path |
 |---|---|---|
-| Object Detection | `dogs.mp4`, `blackbox-city-road.mp4` | `samples/videos/` |
-| Face Detection | Video with people/faces | `samples/videos/` |
-| Pose Estimation | Video with people | `samples/videos/` |
-| General / Fallback | `boat.mp4` | `samples/videos/` |
+| Object Detection / Segmentation | `cctv-city-road.mov` | `examples/assets/videos/` |
+| Face Detection | `dance-group.mov` | `examples/assets/videos/` |
+| Pose Estimation | `dance-group.mov` | `examples/assets/videos/` |
+| Classification | `dogs.mp4` | `examples/assets/videos/` |
+| Depth / Instance Segmentation | `blackbox-city-road.mp4`, `blackbox-city-road2.mov` | `examples/assets/videos/` |
 
 For image-based validation (single-frame tests), use dx_app sample images:
 

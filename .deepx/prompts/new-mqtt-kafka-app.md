@@ -7,7 +7,7 @@ Create a dx_stream pipeline that publishes inference results to **{broker_type}*
 - **Broker Type**: `{broker_type}` (kafka | mqtt)
 - **Broker Host**: `{broker_host}` (e.g., localhost:9092 for Kafka, localhost:1883 for MQTT)
 - **Topic**: `{topic}` (e.g., detections)
-- **Model**: `{model_name}` (from model_list.json)
+- **Model**: `{model_name}` (example model from `examples/setup.sh`, or a user .dxnn)
 - **Input**: `{input_source}` (file path | usb | rtsp://...)
 
 ## Steps
@@ -16,15 +16,15 @@ Create a dx_stream pipeline that publishes inference results to **{broker_type}*
 
 Read `.deepx/skills/dx-agent-stream-build-mqtt-kafka/SKILL.md` for the broker pattern.
 
-Pipeline: `source → dxpreprocess → dxinfer → dxpostprocess → dxmsgconv → dxmsgbroker`
+Pipeline: `source → decodebin → dxinfer → [dxtracker →] dxmsgconv → dxmsgbroker`
 
 Key properties:
-- DxMsgConv: `config-file-path` for message format
-- DxMsgBroker: `broker-name={broker_type}`, `conn-info={broker_host}`, `topic={topic}`
+- DxMsgConv: built-in JSON (`message-interval`, `include-frame`); a user .so only for a custom format
+- DxMsgBroker: `broker-name={broker_type}`, `conn-info={broker_host}`, `topic={topic}`, optional `config` file
 
 ### 2. Create Producer Pipeline Script
 
-Create `dx_stream/pipelines/broker/run_broker_{broker_type}.sh`:
+Create `dx-agent-dev/<session_id>/run_broker_{broker_type}.sh`:
 - Model auto-download
 - Broker connection configuration
 - Pipeline execution with `-e` flag
@@ -42,7 +42,7 @@ For MQTT: Python script using `paho-mqtt`
 # MQTT: systemctl status mosquitto
 
 # Run producer pipeline
-bash dx_stream/pipelines/broker/run_broker_{broker_type}.sh
+bash dx-agent-dev/<session_id>/run_broker_{broker_type}.sh
 
 # Run consumer (in separate terminal)
 python3 consumer_{broker_type}.py {broker_host} {topic}
@@ -52,5 +52,5 @@ python3 consumer_{broker_type}.py {broker_host} {topic}
 
 - [ ] Producer pipeline script (run_broker_*.sh)
 - [ ] Consumer/subscriber Python script
-- [ ] Configuration files (broker config, msgconv config)
+- [ ] Broker configuration file (if non-default settings)
 - [ ] Run instructions

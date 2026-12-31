@@ -1,0 +1,177 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: DX-Stream
+Upstream-Contact: DEEPX <tech_support@deepx.ai>
+Comment: /usr/share/doc/dxstream/THIRD_PARTY_NOTICES (also
+ /opt/deepx/stream/share/licenses/dxstream/THIRD_PARTY_NOTICES) has the full
+ license texts of the third-party code below. Header-only libraries compiled in
+ unmodified: Eigen (MPL-2.0, /usr/share/common-licenses/MPL-2.0; the tracker
+ is built with EIGEN_MPL2_ONLY) and nlohmann/json (MIT, in dxpp). libstdc++
+ and libgcc are linked statically into libgstdxstream.so under the GCC
+ Runtime Library Exception (GPL-3 with exception, no obligation for the
+ resulting binary).
+
+Files: *
+Copyright: 2018- DEEPX Ltd.
+License: LicenseRef-DEEPX-Proprietary
+ Proprietary. See /usr/share/doc/dxstream/LICENSE
+ (also /opt/deepx/stream/share/DEEPX-STREAM-LICENSE.txt).
+
+Files: lib/dxpp/* include/dxpp/* lib/pkgconfig/dxpp.pc
+Copyright: 2026 DEEPX Ltd.
+License: MIT
+Comment: source subprojects/dxpp/*; license in
+ /opt/deepx/stream/share/licenses/dxpp/LICENSE
+
+Files: lib/dxpp/libdxpp_*.so
+Copyright: 2006 Princeton University
+License: WordNet-3.0
+Comment: source subprojects/dxpp/src/core/imagenet.cpp
+ ImageNet-1k class names (first lemma of each WordNet 3.0 synset)
+
+Files: /usr/lib/*/gstreamer-1.0/libgstdxstream.so
+Copyright: 2021 Yifu Zhang
+ 2023 Yueqi Guo
+ 2018- DEEPX Ltd.
+License: MIT and LicenseRef-DEEPX-Proprietary
+Comment: source src/elements/dxtracker/oc_sort/*
+ derived from OC-SORT and OC_SORT_CPP; the upstream parts are MIT,
+ DEEPX's modifications are under the DEEPX EULA
+
+Files: /usr/lib/*/gstreamer-1.0/libgstdxstream.so
+Copyright: 2012-2025 Tomas Kazmar
+ 2021 Yifu Zhang
+ 2018- DEEPX Ltd.
+License: BSD-2-Clause and MIT and LicenseRef-DEEPX-Proprietary
+Comment: source src/elements/dxtracker/oc_sort/lapjv.*
+ derived from lap as used by OC_SORT; the upstream parts are
+ BSD-2-Clause and MIT, DEEPX's modifications are under the DEEPX EULA
+
+Files: /usr/lib/*/gstreamer-1.0/libgstdxstream.so
+Copyright: Daniel Hepper, Marcel Sondaar, IBM
+License: public-domain
+ The 8x8 bitmap font data is in the public domain.
+Comment: source src/elements/dxosd/font8x8.h
+
+Files: lib/modules/dxs-redis-hiredis1.so
+Copyright: 2009-2011 Salvatore Sanfilippo
+ 2010-2011 Pieter Noordhuis
+License: BSD-3-Clause
+Comment: source subprojects/hiredis1/*
+ hiredis 1.1.0 source, build only (dxs-redis-hiredis1.so links against
+ it); the deb contains no hiredis code and uses the system libhiredis1.1.0
+
+Files: /usr/lib/*/gstreamer-1.0/libgstdxstream.so
+Copyright: 2011 The LibYuv Project Authors
+License: BSD-3-Clause
+Comment: source subprojects/libyuv/* (wrap-git)
+ statically linked into libgstdxstream.so
+ license in
+ /opt/deepx/stream/share/licenses/dxstream/libyuv/LICENSE
+
+Files: /usr/share/doc/dxstream/*
+Copyright: 2018- DEEPX Ltd.
+License: LicenseRef-DEEPX-Proprietary
+Comment: source debian/*
+
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in all
+ copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.
+
+License: BSD-2-Clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are met:
+ .
+ 1. Redistributions of source code must retain the above copyright notice, this
+    list of conditions and the following disclaimer.
+ .
+ 2. Redistributions in binary form must reproduce the above copyright notice,
+    this list of conditions and the following disclaimer in the documentation
+    and/or other materials provided with the distribution.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: BSD-3-Clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions are
+ met:
+ .
+   * Redistributions of source code must retain the above copyright
+     notice, this list of conditions and the following disclaimer.
+ .
+   * Redistributions in binary form must reproduce the above copyright
+     notice, this list of conditions and the following disclaimer in
+     the documentation and/or other materials provided with the
+     distribution.
+ .
+   * Neither the name of Google nor the names of its contributors may
+     be used to endorse or promote products derived from this software
+     without specific prior written permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+ OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+ LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+License: WordNet-3.0
+ WordNet Release 3.0
+ .
+ This software and database is being provided to you, the LICENSEE, by
+ Princeton University under the following license.  By obtaining, using
+ and/or copying this software and database, you agree that you have
+ read, understood, and will comply with these terms and conditions.:
+ .
+ Permission to use, copy, modify and distribute this software and
+ database and its documentation for any purpose and without fee or
+ royalty is hereby granted, provided that you agree to comply with
+ the following copyright notice and statements, including the disclaimer,
+ and that the same appear on ALL copies of the software, database and
+ documentation, including modifications that you make for internal
+ use or for distribution.
+ .
+ WordNet 3.0 Copyright 2006 by Princeton University.  All rights reserved.
+ .
+ THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND PRINCETON
+ UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+ IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, PRINCETON
+ UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANT-
+ ABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE
+ OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT
+ INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR
+ OTHER RIGHTS.
+ .
+ The name of Princeton University or Princeton may not be used in
+ advertising or publicity pertaining to distribution of the software
+ and/or database.  Title to copyright in this software, database and
+ any associated documentation shall at all times remain with
+ Princeton University and LICENSEE agrees to preserve same.

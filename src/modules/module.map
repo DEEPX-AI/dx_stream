@@ -1,0 +1,4 @@
+{
+  global: dxs_module_entry; g_module_check_init;
+  local: *;
+};

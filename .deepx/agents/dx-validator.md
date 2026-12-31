@@ -27,15 +27,16 @@ files. Reports issues with severity levels and actionable resolution steps.
 
 ### App Code Validation (Pipeline)
 
-Run `python .deepx/scripts/validate_app.py [--pipeline <name>]`
+Run `python .deepx/scripts/validate_app.py <run_app.sh|pipeline.py> [--model-dir DIR]`
 
 Checks performed:
 - Shell script syntax (`bash -n` on every `run_*.sh`)
 - Python syntax (AST parse on every `.py` pipeline script)
-- `preprocess-id` / `inference-id` matching across DxPreprocess → DxInfer → DxPostprocess
-- `queue` placement between consecutive dx elements
+- No 3.x elements/properties (`dxpreprocess`, `dxpostprocess`, `dxrate`, `preprocess-id`, `secondary-mode`, `function-name`)
+- `inference-id` unique per `dxinfer`; secondary `target-inference-id` matches a primary
+- `queue` at the start of `tee` / `dxoutputselector` branches; element order
 - `model-path` existence (absolute path or `$VARIABLE` expansion)
-- `library-file-path` existence (`.so` file for custom postprocess)
+- `library-file-path`: a known dxpp name or an absolute user `.so`
 - GStreamer element registration (`gst-inspect-1.0` probing)
 
 Reference: `.deepx/skills/dx-agent-stream-validate/SKILL.md` for property validation details.
@@ -61,7 +62,7 @@ Note: dx_stream `validate_framework.py` uses `@dataclass` results with `Severity
 
 ### Step 2: Run Validators
 
-- **Pipeline validation**: `python .deepx/scripts/validate_app.py`
+- **Pipeline validation**: `python .deepx/scripts/validate_app.py <script>`
 - **Framework validation**: `python .deepx/scripts/validate_framework.py`
 
 ### Step 3: Review Results
@@ -82,27 +83,27 @@ Present a summary table:
 ### ID Matching
 
 ```
-dxpreprocess preprocess-id=1 → dxinfer preprocess-id=1 inference-id=1 → dxpostprocess inference-id=1
+dxinfer inference-id=1 ! dxtracker ! dxinfer mode=secondary inference-id=2 target-inference-id=1
 ```
 
-IDs must match across elements in the same processing chain. A mismatch causes
-silent failures — frames are preprocessed but never reach the correct inference stage.
+Each `dxinfer` has a distinct `inference-id`. A secondary `target-inference-id` that
+matches no primary causes a silent failure: the secondary model never runs.
 
 ### Queue Placement
 
-Every pair of consecutive dx elements MUST have a `queue` between them:
+Every `tee` / `dxoutputselector` branch MUST start with a `queue`:
 
 ```
-WRONG:  dxinfer ! dxpostprocess
-RIGHT:  dxinfer ! queue ! dxpostprocess
+WRONG:  out.src_0 ! dxosd ! ...
+RIGHT:  out.src_0 ! queue ! dxosd ! ...
 ```
 
-Missing queues cause pipeline deadlocks under load.
+Missing branch queues cause pipeline deadlocks under load.
 
 ### Path Validation
 
 - `model-path` must be absolute or use `$VARIABLE` expansion
-- `library-file-path` must point to an existing `.so` file
+- `library-file-path` is a dxpp name (`$DXPP_MODULE_PATH`, `/opt/deepx/stream/lib/dxpp`) or an absolute `.so` path
 - Relative paths are rejected — GStreamer resolves from an unpredictable CWD
 
 ## Context Loading
@@ -118,9 +119,9 @@ Missing queues cause pipeline deadlocks under load.
 
 | Issue | Resolution |
 |-------|------------|
-| "No such element" in gst-inspect | Run `./install.sh && ./build.sh` |
-| Pipeline deadlock | Missing queue between dx elements |
-| No detections | preprocess-id mismatch across elements |
+| "No such element" in gst-inspect | Install dx-stream (`docs/source/docs/02_DX-STREAM_Installation.md`, internal repository only); a 3.x element name means a removed element |
+| Pipeline deadlock | Missing queue on a tee/dxoutputselector branch |
+| No secondary results | `target-inference-id` / `target-class-id` match no object |
 | Segfault in postprocess | Wrong `.so` library for model type |
 | validate_app.py not found | Run from dx_stream root directory |
 | Empty results | All checks passed — no issues found |

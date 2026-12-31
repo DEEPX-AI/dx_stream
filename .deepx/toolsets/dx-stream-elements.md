@@ -1,457 +1,149 @@
-# dx_stream GStreamer Elements Reference
+# dx_stream GStreamer Elements Reference (4.0)
 
-> **SDK Source of Truth**: [DX-STREAM Tech Docs — Elements](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_01_DxPreprocess/), `gst-inspect-1.0 dx*`
+> **Source of truth**: `gst-inspect-1.0 <element>`, `docs/source/docs/Elements/`
+> (full property tables, Korean), the user manual `docs/source/docs/Elements/`, and the
+> requirements in `req/` (FR/NFR/DEC) (`docs/` and `req/`: internal repository only). If this file disagrees with `gst-inspect-1.0`, the
+> installed plugin wins.
 
-> Primary API reference for the currently supported dx_stream GStreamer elements.
-> Use this as the definitive source for element properties, pads, and usage patterns.
+DX-STREAM 4.0 ships one plugin (`dxstream`) with 12 elements. Element names are lowercase
+(`dxinfer`, not `DxInfer`).
+
+| Element | Role |
+|---|---|
+| `dxinfer` | Preprocess → inference → postprocess in one element. Attaches results as Meta |
+| `dxtracker` | OC-SORT object tracking, adds `track_id` |
+| `dxosd` | Draws boxes, labels, keypoints, masks, seg/depth maps, frame class (RGB, BGR, I420, NV12) |
+| `dxgather` | Merges the Meta of branches split by `tee` from the same input |
+| `dxinputselector` | N:1 — bundles several inputs into one stream; `sink_%u` index becomes `stream_id` |
+| `dxoutputselector` | 1:N — splits the bundled stream back into `src_%u` per `stream_id` |
+| `dxscale` | Resize (`width`, `height`); format unchanged |
+| `dxconvert` | Convert between NV12, I420, RGB, BGR |
+| `dxmsgconv` | Meta → JSON (or a user conversion .so) |
+| `dxmsgbroker` | Sink: publish messages to MQTT or Kafka |
+| `dxvnpudec` | DX-H1 V-NPU H.264/H.265 decoder (only when `libdxvnpu` is installed) |
+| `dxvnpuenc` | DX-H1 V-NPU H.264/H.265 encoder (only when `libdxvnpu` is installed) |
+
+**Removed in 4.0** (do not generate): `dxpreprocess`, `dxpostprocess` (merged into
+`dxinfer`), `dxrate` (use `videorate max-rate=N drop-only=true`), `dxvnpuoverlay`.
+Properties that no longer exist: `preprocess-id`, `secondary-mode`, `function-name`,
+`backend` (now `infer-backend`), `dxinputselector max-queue-size`, `dxgather num-sources`,
+`config-file-path` on `dxinfer`/`dxtracker`/`dxosd`.
 
 ---
 
-## 1. DxPreprocess
+## dxinfer
 
-**Description:** Prepares video frames for NPU inference. Handles resize, color conversion,
-normalization, and letterbox padding. In secondary mode, crops detected object ROIs.
+| Property | Default | Notes |
+|---|---|---|
+| `model-path` | | `.dxnn` file. Required |
+| `library-file-path` | | Postprocess .so. A bare file name is looked up in `$DXPP_MODULE_PATH`, else `/opt/deepx/stream/lib/dxpp`. Empty = no postprocess |
+| `postprocess-params` | | `key=value,...` passed to the .so, e.g. `score_threshold=0.4,nms_threshold=0.5`, `labels=voc`, `labels=coco`, `labels=imagenet`, `labels=<"a","b">` |
+| `infer-backend` | `auto` | `dxrt`, `vnpu`; `auto` tries dxrt then vnpu |
+| `device-id` | -1 | -1 = all devices |
+| `mode` | `primary` | `secondary` runs once per object found by an upstream `dxinfer` |
+| `inference-id` | 0 | Tag for this `dxinfer`'s objects/attributes/tensors. Give each `dxinfer` a different id |
+| `target-inference-id`, `target-class-id` | -1 | Secondary: only objects from that `inference-id` / with that label |
+| `min-object-width`, `min-object-height` | 0 | Secondary: skip smaller objects |
+| `interval` | 0 | Frames skipped between inferences (secondary: per track) |
+| `roi` | `-1,-1,-1,-1` | Primary inference area `x1,y1,x2,y2` |
+| `keep-ratio`, `pad-value` | true, 0 | Letterbox |
+| `color-format` | `rgb` | Model channel order (`rgb`, `bgr`) |
+| `input-mean`, `input-std` | 0, 255 | float32 models only: `(pixel - mean) / std` |
+| `preprocessor` | `auto` | `auto`, `vnpu`, `rga`, `gles`, `libyuv` |
+| `preprocess-library-file-path`, `preprocess-config` | | User preprocess .so |
+| `attach-tensors` | false | Copy output tensors into Meta |
+| `max-consecutive-failures` | 10 | Below this: WARNING and the frame passes without results |
 
-**Properties:**
+Postprocess libraries (dx-postprocess, MIT) are per output form, not per model:
 
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `preprocess-id` | int | 0 | Unique ID linking to a DxInfer element |
-| `resize-width` | int | 0 | Target width for model input |
-| `resize-height` | int | 0 | Target height for model input |
-| `keep-ratio` | bool | true | Maintain aspect ratio with letterbox padding |
-| `pad-value` | int | 0 | Fill value for letterbox padding (0=black, 114=gray) |
-| `secondary-mode` | bool | false | Crop per-object ROIs from detected objects |
-| `interval` | int | 0 | Process every Nth frame in secondary mode |
-| `min-object-width` | int | 0 | Minimum object width to process (secondary) |
-| `min-object-height` | int | 0 | Minimum object height to process (secondary) |
-| `target-class-id` | int | -1 | Filter objects by class ID (-1 = all classes) |
-| `config-file-path` | string | "" | Path to JSON configuration file |
+| .so | Result | Example model |
+|---|---|---|
+| `libdxpp_det_rows.so` | Boxes (score threshold, NMS) | ssd-mobilenetv2-lite, ulfgfd (face) |
+| `libdxpp_pose_center.so` | Boxes + 17 keypoints | centerpose |
+| `libdxpp_inst_proto.so` | Boxes + masks | yolact |
+| `libdxpp_seg_map.so` | Class map | deeplabv3plus-mobilenetv2 |
+| `libdxpp_depth_map.so` | Depth map | fastdepth |
+| `libdxpp_cls_topk.so` | Classification (top-k) | mobilenetv1 |
 
-**Pad Templates:**
-- Sink: `video/x-raw, format={RGB, BGR, NV12, I420}`
-- Source: `video/x-raw`
+YOLO-family models have no built-in postprocess yet; use a user .so (see `docs/source/docs/04_Writing_Your_Own_Application.md`, internal repository only).
+Per-model settings are in `examples/README.md` and `examples/run_demo.sh`.
 
-**Usage Example:**
 ```bash
-# Inline properties
-dxpreprocess preprocess-id=1 resize-width=640 resize-height=640
-
-# Config file mode
-dxpreprocess config-file-path=/path/to/preprocess_config.json
-
-# Secondary mode (classify detected objects)
-dxpreprocess preprocess-id=2 resize-width=224 resize-height=224 \
-    secondary-mode=true interval=5 min-object-width=50 min-object-height=50
+dxinfer model-path=/abs/ssd-mobilenetv2-lite_300x300.dxnn keep-ratio=false \
+  library-file-path=libdxpp_det_rows.so postprocess-params=labels=voc
 ```
 
-**Common Pitfalls:**
-- preprocess-id must match the downstream DxInfer preprocess-id
-- Forgetting `keep-ratio=false` for models that require exact dimensions
-- Setting `interval=0` in secondary mode processes every frame (high CPU)
+## dxtracker
 
----
+`tracker-name` (OC_SORT), `det-thresh` 0.5, `min-hits` 3, `max-age` 30, `iou-threshold` 0.3,
+`asso-func` iou|giou, `delta-t` 3, `inertia` 0.2, `use-byte` false. Place after a `dxinfer`
+that produces boxes. Re-attaching an input on the same `dxinputselector` pad resets that
+stream's tracks (track_id restarts from 1).
 
-## 2. DxInfer
+## dxosd, dxscale, dxconvert, dxgather
 
-**Description:** Executes NPU inference on preprocessed frames using a compiled .dxnn
-model file. Attaches DXTensorMeta to the output buffer.
+- `dxosd`: no properties; draws whatever Meta is attached. Needs RGB/BGR/I420/NV12.
+- `dxscale width= height=`: 0 = follow downstream caps; one value keeps aspect ratio.
+- `dxconvert`: format change only; set the target with a caps filter.
+- `dxgather`: request pads `sink_%u`; merges Meta of buffers with the same PTS onto `sink_0`.
 
-**Properties:**
+## dxinputselector, dxoutputselector
 
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `preprocess-id` | int | 0 | Must match upstream DxPreprocess |
-| `inference-id` | int | 0 | Unique ID linking to downstream DxPostprocess |
-| `model-path` | string | "" | Absolute path to .dxnn model file |
-| `batch-size` | int | 1 | Batch size for inference |
-| `secondary-mode` | bool | false | Run inference on per-object ROIs |
-| `backend` | string | "auto" | Inference backend: `auto`, `dxrt`, or `dxvnpu` when built with V-NPU support |
-| `config-file-path` | string | "" | Path to JSON configuration file |
+- `dxinputselector latency` (ns, default 0). For file inputs that need PTS order across
+  streams set `latency=10000000` (10 ms). `drop-pipeline-eos=true` keeps the pipeline alive
+  when all inputs reach EOS (for re-attaching inputs). Sink pad property `source-id` names
+  the input (message `sourceId`, Kafka key).
+- Put a `queue` after every `dxoutputselector` `src_%u`.
+- Do not place `dxscale`/`dxconvert` between the two selectors; put them before
+  `dxinputselector` or after `dxoutputselector`.
+- Limit frame rate per input with `videorate max-rate=N drop-only=true` before `dxinputselector`.
 
-**Pad Templates:**
-- Sink: `video/x-raw`
-- Source: `video/x-raw` (with DXTensorMeta attached)
+## dxmsgconv, dxmsgbroker
 
-**Usage Example:**
+- `dxmsgconv`: `message-interval` (1), `include-frame` (base64 JPEG),
+  `library-file-path` + `config-file-path` for a user conversion .so.
+- `dxmsgbroker`: `broker-name` (`mqtt`/`kafka`), `conn-info` (`host:port`, required),
+  `topic` (required), `config` (broker cfg, deb: `/etc/dxstream/broker_{mqtt,kafka}.cfg`).
+- Connection loss only warns; messages queue up to 50 MB and new ones are dropped on overflow.
+- `captureTime` in messages needs GStreamer 1.22+ and `rtspsrc add-reference-timestamp-meta=true`.
+
 ```bash
-# Inline properties
-dxinfer preprocess-id=1 inference-id=1 model-path=/abs/path/to/yolov8-n_640x640.dxnn
-
-# Config file mode
-dxinfer config-file-path=/path/to/inference_config.json
-
-# Secondary mode
-dxinfer preprocess-id=2 inference-id=2 secondary-mode=true \
-    model-path=/abs/path/to/efficientnet-lite0_256x256.dxnn
-
-# Select the DX-H1 V-NPU inference backend explicitly
-dxinfer preprocess-id=1 inference-id=1 backend=dxvnpu model-path=/abs/path/to/model.dxnn
+... ! dxinfer ... ! dxtracker ! dxmsgconv ! dxmsgbroker broker-name=mqtt conn-info=localhost:1883 topic=dxs
 ```
 
-**Common Pitfalls:**
-- model-path must be absolute (not relative)
-- preprocess-id mismatch with DxPreprocess causes silent failures
-- Using a .dxnn file compiled for a different NPU version
+## dxvnpudec, dxvnpuenc (DX-H1 V-NPU, optional)
 
----
+Present only when `libdxvnpu` is installed (meson option `-Dvnpu=auto|enabled`). Check with
+`gst-inspect-1.0 dxvnpudec`.
 
-## 3. DxPostprocess
+- `dxvnpudec device-id=-1`: H.264/H.265 → NV12. With a device present, `decodebin` picks it first.
+- `dxvnpuenc codec=h264|h265 bitrate=<kbps> device-id=-1`: NV12 → H.264/H.265.
+- Zero-copy: `dxvnpudec ! dxinfer infer-backend=vnpu` (primary, no `roi`, model width a multiple of 64).
 
-**Description:** Decodes raw inference tensor output into structured object metadata
-(DXObjectMeta) using a custom shared library (.so).
-
-**Properties:**
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `inference-id` | int | 0 | Must match upstream DxInfer |
-| `library-file-path` | string | "" | Absolute path to postprocess .so library |
-| `function-name` | string | "PostProcess" | Name of the entry function in the .so |
-| `secondary-mode` | bool | false | Decode per-object inference results |
-| `config-file-path` | string | "" | Path to JSON configuration file |
-
-**Pad Templates:**
-- Sink: `video/x-raw` (with DXTensorMeta)
-- Source: `video/x-raw` (with DXObjectMeta attached)
-
-**Usage Example:**
 ```bash
-# Inline properties
-dxpostprocess inference-id=1 \
-    library-file-path=/usr/local/share/gstdxstream/lib/libpostprocess_yolov8n.so \
-    function-name=PostProcess
-
-# Config file mode
-dxpostprocess config-file-path=/path/to/postprocess_config.json
+filesrc location=a.mp4 ! qtdemux ! h264parse ! dxvnpudec ! \
+  dxinfer model-path=/abs/yolact_regnet-x800mf_512x512.dxnn infer-backend=vnpu library-file-path=libdxpp_inst_proto.so ! fakesink
 ```
-
-**Common Pitfalls:**
-- library-file-path MUST be absolute
-- Using wrong .so for the model (e.g., yolov8n model with yolov5s postprocess)
-- Missing function-name when the .so uses a non-default export name
-
----
-
-## 4. DxTracker
-
-**Description:** Multi-object tracker using OC-SORT algorithm. Assigns persistent track
-IDs to detected objects across frames. Operates on DXObjectMeta from DxPostprocess.
-
-**Properties:**
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `config-file-path` | string | "" | Tracker configuration JSON path |
-
-**Pad Templates:**
-- Sink: `video/x-raw` (with DXObjectMeta)
-- Source: `video/x-raw` (with track_id populated in DXObjectMeta)
-
-**Usage Example:**
-```bash
-dxtracker config-file-path=/path/to/tracker_config.json
-```
-
-**Common Pitfalls:**
-- MUST follow DxPostprocess (needs DXObjectMeta)
-- Placing before DxPostprocess has no objects to track
-- Missing config file causes default parameters (may not suit all scenarios)
-
----
-
-## 5. DxOsd
-
-**Description:** On-screen display element. Renders bounding boxes, class labels,
-confidence scores, track IDs, and keypoints on video frames.
-
-**Properties:**
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `config-file-path` | string | "" | OSD configuration JSON path |
-
-**Pad Templates:**
-- Sink: `video/x-raw` (with DXObjectMeta)
-- Source: `video/x-raw` (with overlays rendered)
-
-**Usage Example:**
-```bash
-dxosd
-dxosd config-file-path=/path/to/osd_config.json
-```
-
-**Common Pitfalls:**
-- No DXObjectMeta on input = no overlays rendered (but no error)
-- Performance overhead on high-resolution streams (consider DxScale first)
-
----
-
-## 6. DxGather
-
-**Description:** N-to-1 multiplexer that merges multiple secondary inference branches
-back into a single stream. Used with `tee` element in secondary mode pipelines.
-
-**Properties:**
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `num-sources` | int | 2 | Number of input sink pads to create |
-
-**Pad Templates:**
-- Sink: `sink_0`, `sink_1`, ..., `sink_{N-1}` (request pads)
-- Source: single `src` pad
-
-**Usage Example:**
-```bash
-# Secondary mode: tee splits, DxGather merges
-tee name=t \
-t. ! queue ! <secondary_branch_A> ! gather.sink_0 \
-t. ! queue ! <secondary_branch_B> ! gather.sink_1 \
-dxgather name=gather ! dxosd
-```
-
-**Common Pitfalls:**
-- num-sources must match actual number of connected sink pads
-- Unconnected sink pads cause pipeline hang
-
----
-
-## 7. DxInputSelector
-
-**Description:** N-to-1 round-robin input selector for time-division multiplexed
-inference. Cycles through N input streams, sending one frame at a time to the
-inference chain.
-
-**Properties:**
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| (auto-configured) | | | Sink pads created on demand via pad requests |
-
-**Pad Templates:**
-- Sink: `sink_0`, `sink_1`, ..., `sink_{N-1}` (request pads)
-- Source: single `src` pad
-
-**Usage Example:**
-```bash
-urisourcebin uri=rtsp://cam1 ! decodebin ! in.sink_0
-urisourcebin uri=rtsp://cam2 ! decodebin ! in.sink_1
-dxinputselector name=in ! dxpreprocess ! ... ! dxoutputselector name=out
-```
-
-**Common Pitfalls:**
-- Must pair with DxOutputSelector for correct frame routing
-- Frame ordering depends on round-robin scheduling
-
----
-
-## 8. DxOutputSelector
-
-**Description:** 1-to-N output demultiplexer. Routes processed frames back to their
-original stream index. Paired with DxInputSelector.
-
-**Properties:**
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| (auto-configured) | | | Source pads created on demand |
-
-**Pad Templates:**
-- Sink: single `sink` pad
-- Source: `src_0`, `src_1`, ..., `src_{N-1}` (request pads)
-
-**Usage Example:**
-```bash
-dxoutputselector name=out
-out.src_0 ! queue ! dxscale width=640 height=360 ! comp.sink_0
-out.src_1 ! queue ! dxscale width=640 height=360 ! comp.sink_1
-```
-
-**Common Pitfalls:**
-- Number of src pads must match DxInputSelector sink pads
-- Unconnected src pads cause frame drops
-
----
-
-## 9. DxRate
-
-**Description:** Frame rate limiter. Drops excess frames to maintain a maximum frame
-rate. Essential for variable-rate sources like RTSP.
-
-**Properties:**
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `max-rate` | int | 30 | Maximum frames per second to pass through |
-
-**Pad Templates:**
-- Sink: `video/x-raw`
-- Source: `video/x-raw`
-
-**Usage Example:**
-```bash
-# Limit RTSP to 15 FPS
-urisourcebin uri=rtsp://camera ! decodebin ! dxrate max-rate=15 ! dxpreprocess ...
-```
-
-**Common Pitfalls:**
-- Without DxRate, RTSP sources can flood the pipeline with buffered frames
-- Setting max-rate too low wastes NPU capacity
-- Setting max-rate too high negates the rate limiting
-
----
-
-## 10. DxMsgConv
-
-**Description:** Converts DXObjectMeta from inference results into JSON message format
-for publishing to external systems.
-
-**Properties:**
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `config-file-path` | string | "" | Message format configuration JSON |
-
-**Pad Templates:**
-- Sink: `video/x-raw` (with DXObjectMeta)
-- Source: `video/x-raw` (with JSON message attached)
-
-**Usage Example:**
-```bash
-dxmsgconv config-file-path=/path/to/msgconv_config.json
-```
-
-**Common Pitfalls:**
-- Must receive DXObjectMeta (place after DxPostprocess)
-- Missing config file uses default JSON format
-
----
-
-## 11. DxMsgBroker
-
-**Description:** Publishes JSON messages to an external message broker (Kafka or MQTT).
-Terminal element with no source pad.
-
-**Properties:**
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `broker-name` | string | "" | Broker type: "kafka" or "mqtt" |
-| `conn-info` | string | "" | Connection string (host:port) |
-| `topic` | string | "" | Topic/channel name to publish to |
-| `config` | string | "" | Broker-specific configuration file path |
-
-**Pad Templates:**
-- Sink: `video/x-raw`
-- Source: none (terminal element)
-
-**Usage Example:**
-```bash
-# Kafka
-dxmsgbroker broker-name=kafka conn-info=localhost:9092 topic=detections \
-    config=/path/to/broker_kafka.cfg
-
-# MQTT
-dxmsgbroker broker-name=mqtt conn-info=localhost:1883 topic=detections
-```
-
-**Common Pitfalls:**
-- Must follow DxMsgConv (expects JSON message format)
-- Broker must be running before pipeline starts
-- No src pad means nothing can follow DxMsgBroker in the pipeline
-
----
-
-## 12. DxScale
-
-**Description:** Video scaling element. Resizes video frames to specified dimensions.
-Useful for multi-stream compositor grids.
-
-**Properties:**
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| `width` | int | 0 | Target width in pixels |
-| `height` | int | 0 | Target height in pixels |
-
-**Pad Templates:**
-- Sink: `video/x-raw`
-- Source: `video/x-raw`
-
-**Usage Example:**
-```bash
-# Scale for compositor grid
-dxscale width=640 height=360
-```
-
-**Common Pitfalls:**
-- Width/height of 0 passes through unchanged
-- Not a replacement for DxPreprocess (no normalization/padding)
-- When available, the VNPU transform kernel can accelerate scaling; do not require it
-  because DX-H1 V-NPU support is an optional build feature.
-
----
-
-## 13. DxConvert
-
-**Description:** Color space conversion element. Converts between video formats
-(e.g., NV12 to RGB, BGR to I420).
-
-**Properties:**
-
-| Property | Type | Default | Description |
-|---|---|---|---|
-| (auto-negotiated) | | | Conversion determined by caps negotiation |
-
-**Pad Templates:**
-- Sink: `video/x-raw, format={RGB, BGR, NV12, I420, YUY2, ...}`
-- Source: `video/x-raw, format={RGB, BGR, NV12, I420, YUY2, ...}`
-
-**Usage Example:**
-```bash
-# Convert color space for display compatibility
-... ! dxconvert ! video/x-raw,format=RGB ! ...
-```
-
-**Common Pitfalls:**
-- Prefer GStreamer's `videoconvert` for standard conversions
-- DxConvert is optimized for hardware-accelerated conversion on supported platforms
-- The VNPU transform kernel may accelerate format conversion when V-NPU support is built.
-
----
-
-## DX-H1 V-NPU Optional Capability
-
-Build this optional plugin with `./build.sh --dxvnpu`. On Windows, set
-`DEEPX_VNPU_DIR` to the V-NPU SDK installation before building. Verify availability
-with `gst-inspect-1.0 dxvnpudec`, `gst-inspect-1.0 dxvnpuenc`, and
-`gst-inspect-1.0 dxinfer`.
-
-- `dxvnpudec` and `dxvnpuenc` provide H.264/H.265 hardware codec paths. They use
-  standard raw-video caps and are outside the `application/x-dxvideoraw` multi-stream
-  domain.
-- `dxinfer backend=dxvnpu` selects the V-NPU inference backend; leave
-  `backend=auto` when a pipeline must run without this optional hardware.
-- `dxpreprocess`, `dxscale`, and `dxconvert` may select a VNPU transform kernel for
-  image resize and color conversion. Keep normal fallback paths valid.
 
 ---
 
 ## Element Ordering Rules
 
-### Valid Pipeline Chains
+### Valid chains
 
 ```
-source → DxPreprocess → queue → DxInfer → queue → DxPostprocess → queue → DxOsd → sink
-source → DxPreprocess → queue → DxInfer → queue → DxPostprocess → queue → DxTracker → queue → DxOsd → sink
-source → ... → DxPostprocess → queue → DxMsgConv → queue → DxMsgBroker
+source → decode → dxinfer → dxosd → videoconvert → sink
+source → decode → dxinfer → dxtracker → dxosd → sink
+source → decode → dxinfer(inference-id=1) → dxtracker → dxinfer(mode=secondary, target-inference-id=1) → dxosd → sink
+inputs → dxinputselector → dxinfer → dxtracker → dxoutputselector → queue → per-stream sinks
+... → dxinfer → dxmsgconv → dxmsgbroker
 ```
 
-### Invalid Orderings
+### Invalid
 
 ```
-DxInfer → DxTracker          # ERROR: DxTracker needs DXObjectMeta from DxPostprocess
-DxPostprocess → DxMsgBroker  # ERROR: DxMsgBroker needs JSON from DxMsgConv
-DxInfer → DxOsd              # ERROR: DxOsd needs DXObjectMeta from DxPostprocess
+dxtracker before any dxinfer      # no objects to track
+dxinfer → dxmsgbroker              # dxmsgbroker needs dxmsgconv output
+dxinputselector → dxscale → ...   # do not transform between the selectors
+dxpreprocess / dxpostprocess / dxrate   # removed in 4.0
 ```

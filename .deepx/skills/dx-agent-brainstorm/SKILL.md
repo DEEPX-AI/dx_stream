@@ -25,18 +25,20 @@ and `/dx-agent-stream-build-mqtt-kafka`. Skip only if the user explicitly says "
 Run these checks silently before asking the user anything:
 
 ```bash
-# 1. Query available models
-python3 -c "import json; print(json.dumps(json.load(open('model_list.json'))['models'], indent=2))"
+# 1. Example models (MODELS in examples/setup.sh) and those already downloaded
+grep -A12 '^MODELS=' examples/setup.sh; ls examples/assets/models/ 2>/dev/null
 
-# 2. List existing pipelines for reuse/reference
-ls pipelines/ 2>/dev/null || echo "No pipelines/ directory"
+# 2. Existing sessions and example pipelines for reuse/reference
+ls dx-agent-dev/ 2>/dev/null; bash examples/run_demo.sh --help 2>/dev/null | head -20
 
 # 3. Verify GStreamer plugin registration
 gst-inspect-1.0 dxinfer > /dev/null 2>&1 && echo "OK: dxinfer registered" || echo "WARN: dxinfer not found"
 ```
 
-If the user's requested model is not in `model_list.json`, stop and report it.
-If a similar pipeline already exists in `pipelines/`, ask: (a) explain existing, or (b) create new.
+If the user's model is not an example model, it needs a `.dxnn` path from the user and
+a postprocess: a dxpp library (`.deepx/toolsets/model-registry.md`) or a user .so.
+If a similar pipeline already exists in `dx-agent-dev/` or `examples/run_demo.sh`, ask:
+(a) explain existing, or (b) create new.
 
 ## Phase 2: Key Decisions (ask the user)
 
@@ -45,11 +47,11 @@ Ask 2-3 targeted questions covering:
 | Decision | Options | Default |
 |----------|---------|---------|
 | **Pipeline category** | single-model, multi-model, cascaded, parallel, broker | single-model |
-| **Model(s)** | Any from `model_list.json` (14 supported) | YoloV8N |
+| **Model(s)** | Example models in `examples/setup.sh` (7) or a user `.dxnn` | ssd-mobilenetv2-lite_300x300 |
 | **Input source** | video file, USB camera, RTSP stream | video file |
 | **Output** | display, headless (fakesink), file, broker (MQTT/Kafka) | display |
 | **Tracking** | yes / no | no |
-| **Tiling** | yes / no (for high-res input) | no |
+| **ROI** | full frame / `dxinfer roi=x1,y1,x2,y2` | full frame |
 | **Multi-stream** | yes / no (DxInputSelector+DxOutputSelector for shared inference, or independent sub-pipelines) | no |
 
 Skip decisions that are already clear from the user's request.
@@ -77,21 +79,18 @@ dx-agent-dev/<session_dir>/
 ├── run.sh                # One-command launcher
 ├── session.log           # Actual command output (appended during build)
 └── config/               # (if needed)
-    ├── tracker_config.json      # (if tracking)
-    ├── broker_kafka.cfg         # (if broker)
-    └── msgconv_config.json      # (if broker)
+    └── broker_kafka.cfg         # (if broker; tracker/msgconv need no config file)
 
 ### Pipeline Pattern
 
-<source> ! queue ! DxPreprocess preprocess-id=1 ! queue !
-DxInfer preprocess-id=1 model-path=<abs_path> ! queue !
-DxPostprocess ! queue ! [DxTracker !] DxOsd ! <sink>
+<source> ! decodebin ! dxinfer model-path=<abs_path> library-file-path=<libdxpp_*.so>
+  postprocess-params=<...> ! [dxtracker !] dxosd ! <sink>
 
 ### Pre-Flight Checklist
 
 - [ ] GStreamer plugin registered: `gst-inspect-1.0 dxinfer`
-- [ ] Model available: `samples/models/<model>.dxnn`
-- [ ] Postprocess .so exists: `/usr/local/share/gstdxstream/lib/<lib>.so`
+- [ ] Model available: `examples/assets/models/<model>.dxnn` (`examples/setup.sh`)
+- [ ] Postprocess .so exists: `/opt/deepx/stream/lib/dxpp/<lib>.so` (or the user .so)
 - [ ] Input source accessible (file exists / USB connected / RTSP reachable)
 ```
 

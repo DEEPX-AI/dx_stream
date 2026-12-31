@@ -72,12 +72,12 @@ bash ../../install.sh --all --exclude-app --exclude-stream --skip-uninstall --ve
 
 # 2. GStreamer plugin registration check
 gst-inspect-1.0 dxinfer > /dev/null 2>&1 || {
-    echo "dx_stream GStreamer plugins not installed. Run: cd dx_stream && ./install.sh && ./build.sh"
+    echo "DX-Stream 4.0 not installed. Install the deb, or: scripts/install_build_deps.sh && scripts/build.sh --install (docs/source/docs/02_DX-STREAM_Installation.md, internal repository only)"
 }
 
 # 3. Postprocess libraries check
-ls /usr/local/share/gstdxstream/lib/libpostprocess_*.so > /dev/null 2>&1 || {
-    echo "Postprocess libraries not found. Run: cd dx_stream && ./build.sh"
+ls /opt/deepx/stream/lib/dxpp/libdxpp_*.so > /dev/null 2>&1 || {
+    echo "dxpp libraries not found. Install the DX-Stream 4.0 deb or run scripts/build.sh --install"
 }
 ```
 
@@ -95,11 +95,11 @@ Determine which category the user's request maps to:
 | Category | Indicators |
 |---|---|
 | **Single Network** | One model, one stream, basic detection/segmentation/pose |
-| **Multi-Stream** | Multiple video inputs, compositor grid, DxInputSelector/DxOutputSelector |
-| **Tracking** | Object tracking, DxTracker, OC-SORT, track IDs |
-| **Secondary Mode** | Cascade inference, primary + secondary models, tee + DxGather |
-| **RTSP** | RTSP source, network camera, live stream, DxRate |
-| **Broker** | Kafka, MQTT, DxMsgConv, DxMsgBroker, message publish |
+| **Multi-Stream** | Multiple video inputs, compositor grid, dxinputselector/dxoutputselector |
+| **Tracking** | Object tracking, dxtracker, OC-SORT, track IDs |
+| **Secondary Mode** | Cascade inference, `dxinfer mode=secondary`, tee + dxgather |
+| **RTSP** | RTSP source, network camera, live stream, `videorate drop-only=true` |
+| **Broker** | Kafka, MQTT, dxmsgconv, dxmsgbroker, message publish |
 
 <!-- INTERACTION: pipeline_category -->
 **Ask:** "What type of pipeline are you building?"
@@ -127,29 +127,24 @@ Determine which category the user's request maps to:
 
 ### MANDATORY: PPU Model Auto-Detection
 
-**Auto-detect** whether the .dxnn model was compiled with PPU by checking:
-1. Model file name contains `_ppu` suffix
-2. `model_list.json` entry has PPU-specific postprocess library
-3. User explicitly mentions "PPU" or the dx-compiler session indicates PPU
-4. Model was compiled with PPU config in config.json
+**Auto-detect** whether the .dxnn model was compiled with PPU (file name contains `_ppu`,
+the user mentions "PPU", or the dx-compiler session indicates PPU).
 
 If PPU is detected, inform the user:
 ```
 Detected: PPU model ({model_name})
 
-PPU models have post-processing built into the .dxnn binary:
-  - DxPostprocess element uses simplified or no-op postprocessor
-  - Output is ready-to-use detections — no separate NMS library needed
-  - Pipeline is simpler: source ! dxpreprocess ! dxinfer ! dxosd ! sink
-    (DxPostprocess may be omitted or use a pass-through library)
+In DX-Stream 4.0 a PPU model runs only with dxinfer infer-backend=vnpu (DX-H1), and no
+built-in dxpp library decodes PPU tensors: a user postprocess .so (dxpp_postproc_entry,
+docs/source/docs/04_Writing_Your_Own_Application.md, internal repository only) is needed.
 ```
 
 ### MANDATORY: Existing Example Search
 
 **Before generating any pipeline**, search for existing examples:
-1. Check `dx_stream/pipelines/` directories for matching model pipelines
-2. Check `dx_stream/configs/` for existing model configurations
-3. Search shell scripts (`run_*.sh`) for the model name
+1. Check `examples/run_demo.sh` (`--print` shows each task's pipeline) and `examples/README.md`
+2. Check `docs/source/docs/Pipeline_Example/` (internal repository only) for matching pipelines
+3. Search `dx-agent-dev/*/run_*.sh` for the model name
 
 **If an existing example is found, MUST ask the user**:
 ```
@@ -171,9 +166,9 @@ Summarize the pipeline topology before building:
 
 ```
 Source: {input_source}
-Pipeline: source -> dxpreprocess -> dxinfer -> dxpostprocess [-> dxtracker] -> dxosd -> sink
+Pipeline: source -> decodebin -> dxinfer [-> dxtracker] -> dxosd -> sink
 Model: {model_name}.dxnn
-Postprocess: lib{postprocess_lib}.so
+Postprocess: {postprocess_lib} (e.g. libdxpp_det_rows.so, postprocess-params=labels=voc)
 Output: {display/broker/file}
 ```
 
@@ -206,10 +201,10 @@ Output: {display/broker/file}
 | 2 | `run_<app>.sh` | **YES** | Shell script launcher with GStreamer pipeline string |
 | 3 | `session.json` | **YES** | Session metadata (model, task, category) |
 | 4 | `README.md` | **YES** | Session summary, quick start, pipeline diagram |
-| 5 | `setup.sh` | **YES** | Environment setup (venv detection/activation, model download) — see setup.sh requirements below |
+| 5 | `setup.sh` | **YES** | Environment setup (PyGObject/plugin check, model download) — see setup.sh requirements below |
 | 6 | `run.sh` | **YES** | One-command pipeline launcher (with real model/video paths) — see run.sh requirements below |
 | 7 | `session.log` | **YES** | Actual command output (NOT a summary) |
-| 8 | `config/` | conditional | Tracker/broker configs (if tracking or broker category) |
+| 8 | `config/` | conditional | Broker config (if broker category); dxtracker needs no config file |
 
 > **Self-Verification**: Before presenting the final report, run this check:
 > ```bash
@@ -227,22 +222,17 @@ Output: {display/broker/file}
 `setup.sh` MUST be runnable standalone — a user should be able to `cd` into the session
 directory and run `./setup.sh` without manually activating any venv first. The script MUST:
 
-1. **Detect the dx_stream venv** by searching upward for `venv-dx_stream/`
-   (typically at `../../../venv-dx_stream/` from `dx-agent-dev/<session>/`);
-   also search for `venv-dx-runtime/` as a fallback
-2. **Activate the venv if found** — this is required for `pydxs` and GStreamer bindings
-3. **Fall back to creating a local `.venv/`** if no shared venv is found
-4. **Download the model** if not already present (`./setup.sh --model=` or `setup.sh` auto-download)
-5. **Verify GStreamer plugins** are available (`gst-inspect-1.0 dxinfer`)
+1. **Check PyGObject** (`python3 -c "import gi"`); `pydxstream` only if metadata probes are used
+2. **Download the model** if not already present (`examples/setup.sh` → `examples/assets/models/`)
+3. **Verify GStreamer plugins** are available (`gst-inspect-1.0 dxinfer`)
 
 ### run.sh Requirements (MANDATORY)
 
 `run.sh` MUST include **real, working example commands** with actual relative paths:
 
-1. **Model path**: Use absolute path resolved from `$SRC_DIR/samples/models/<model>.dxnn`
-   (where `SRC_DIR="$DX_STREAM_ROOT/dx_stream"`) — GStreamer `model-path` requires absolute paths
-2. **Video input**: Use actual sample video — e.g., `../../assets/videos/dogs.mp4`
-   or `samples/videos/<video>.mp4`
+1. **Model path**: Use absolute path resolved from `$DX_STREAM_ROOT/examples/assets/models/<model>.dxnn`
+   — GStreamer `model-path` requires absolute paths
+2. **Video input**: Use actual sample video — e.g., `$DX_STREAM_ROOT/examples/assets/videos/dogs.mp4`
 3. **Never use placeholders** like `/path/to/video.mp4` or `/path/to/<model>.dxnn` —
    these are not runnable
 
@@ -272,7 +262,7 @@ Before presenting the final report to the user, the agent MUST:
 1. Run `py_compile` on all generated `.py` files
 2. Run JSON validation on all `.json` files
 3. Run `bash -n` on all generated `.sh` files
-4. Verify pipeline property correctness (preprocess-id matching, queue placement)
+4. Verify pipeline property correctness (no 3.x elements, inference-id matching, queue placement)
 5. Run framework validator (`python .deepx/scripts/validate_app.py`)
 6. **Never present a final report with failing validation**
 
@@ -303,7 +293,7 @@ This router handles dx_stream GStreamer pipelines ONLY:
 - GStreamer elements: consult `toolsets/dx-stream-elements.md` and
   `gst-inspect-1.0` for the current supported element surface.
 - Shell script wrappers (run_*.sh) and Python pipeline scripts
-- Custom postprocess C++ libraries
-- pydxs Python bindings for metadata access
+- Custom postprocess libraries (`dxpp_postproc_entry`, `docs/source/docs/04_Writing_Your_Own_Application.md`, internal repository only)
+- pydxstream Python bindings for metadata access
 
 **Out of scope:** Non-pipeline inference apps, direct NPU API usage without GStreamer.

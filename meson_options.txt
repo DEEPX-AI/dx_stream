@@ -1,0 +1,8 @@
+option('plugindir', type: 'string', value: '', description: 'GStreamer plugin install dir (default: gstreamer pluginsdir)')
+option('tests', type: 'boolean', value: false, description: 'Build tests (tests/)')
+option('dxrt', type: 'feature', value: 'auto', description: 'NPU inference module dxs-dxrt (DX-RT v2 in /opt/deepx/runtime)')
+option('vnpu', type: 'feature', value: 'auto', description: 'V-NPU module dxs-vnpu and dxvnpudec/dxvnpuenc (libdxvnpu)')
+option('gles', type: 'feature', value: 'auto', description: 'GLES preprocessor module dxs-gles (EGL + GLES 3 + GBM)')
+option('rga', type: 'feature', value: 'auto', description: 'RGA preprocessor module dxs-rga (librga, RK3588 RGA3 cores)')
+option('redis', type: 'feature', value: 'auto', description: 'Redis Streams broker module dxs-redis (hiredis >= 0.14, not on Windows)')
+option('redis_hiredis1', type: 'feature', value: 'disabled', description: 'Also build dxs-redis-hiredis1 against the vendored hiredis 1.1.0 (for a deb built on Ubuntu 20.04)')

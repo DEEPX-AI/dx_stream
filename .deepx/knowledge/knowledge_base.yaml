@@ -17,9 +17,9 @@ bottleneck_patterns:
       When total frame rate exceeds NPU throughput, queues overflow.
     resolution:
       - Use DxInputSelector/DxOutputSelector for time-division multiplexing
-      - Reduce per-stream frame rate with DxRate
+      - Reduce per-stream frame rate with videorate max-rate=N drop-only=true, or dxinfer interval=N
       - Increase queue max-size-buffers to absorb bursts
-      - Use smaller/faster models (yolo26n vs YoloV9S)
+      - Use smaller/faster models
 
   BP-004:
     domain: DX_STREAM
@@ -35,28 +35,29 @@ bottleneck_patterns:
       NPU processes inference requests sequentially. Multiple DxInfer
       elements interleave requests, increasing per-frame wait time.
     resolution:
-      - Use interval property on secondary DxPreprocess to reduce load
-      - Use smaller models for secondary inference (EfficientNet_Lite0)
-      - Consider batch-size adjustment on primary model
+      - Use interval property on the secondary dxinfer to reduce load
+      - Use smaller models for secondary inference (e.g. mobilenetv1_224x224)
+      - Filter objects with target-class-id and min-object-width/height
       - Monitor with dxrt-cli or GST_TRACERS
 
   BP-005:
     domain: DX_STREAM
     title: Postprocess .so Load Failure
     description: >
-      DxPostprocess fails to load the custom shared library at pipeline start.
+      dxinfer fails to load the postprocess library (library-file-path) at pipeline start.
     symptoms:
-      - "Failed to load library" error message
+      - '"Failed to load library" error message'
       - Pipeline fails to transition to PLAYING state
       - Element initialization error in GST_DEBUG
     root_cause: >
-      library-file-path is relative, file does not exist, or .so has
+      A bare name is not found in $DXPP_MODULE_PATH or /opt/deepx/stream/lib/dxpp,
+      the user .so path is wrong, it lacks dxpp_postproc_entry(), or it has
       unresolved symbol dependencies.
     resolution:
-      - Use absolute path for library-file-path
+      - Use a dxpp name (libdxpp_*.so) or an absolute path for a user .so
       - Verify file exists with ls -la
+      - Check the entry symbol with nm -D <lib> | grep dxpp_postproc_entry
       - Check for missing dependencies with ldd
-      - Rebuild with meson setup builddir && ninja -C builddir
 
 insights:
   INS-003:
@@ -64,22 +65,23 @@ insights:
     title: Basic Pipeline Pattern
     description: >
       The fundamental dx_stream pipeline follows a fixed element order:
-      source -> dxpreprocess -> queue -> dxinfer -> queue -> dxpostprocess -> queue -> dxosd -> sink.
+      source -> decodebin -> dxinfer -> dxosd -> sink. dxinfer does preprocess,
+      inference and postprocess (library-file-path, postprocess-params).
       Every variation (tracking, secondary, broker) extends this core pattern.
     applies_to:
       - All pipeline categories
     key_points:
-      - Queue elements are mandatory between dx elements
-      - preprocess-id links DxPreprocess to DxInfer
-      - inference-id links DxInfer to DxPostprocess
+      - dxinfer runs asynchronously; add queue only at tee/dxoutputselector branches
+      - inference-id must be distinct per dxinfer (secondary target-inference-id refers to it)
+      - No dxpreprocess/dxpostprocess/preprocess-id in 4.0
       - DxOsd is optional (omit for headless/broker pipelines)
 
   INS-005:
     domain: DX_STREAM
     title: DxTracker Placement
     description: >
-      DxTracker must be placed after DxPostprocess and before DxOsd.
-      It reads DXObjectMeta (bounding boxes) from DxPostprocess output
+      DxTracker must be placed after the primary dxinfer and before DxOsd.
+      It reads object meta (bounding boxes) from the dxinfer output
       and assigns persistent track IDs using OC-SORT algorithm.
     applies_to:
       - Tracking pipelines
@@ -87,38 +89,38 @@ insights:
     key_points:
       - DxTracker operates on CPU (not NPU)
       - Overhead scales with number of tracked objects
-      - Config file controls max_age, min_hits, iou_threshold
+      - Properties det-thresh, max-age, min-hits, iou-threshold control it (no config file)
       - Track IDs persist across frames until object is lost
 
   INS-008:
     domain: DX_STREAM
     title: Secondary Mode Architecture
     description: >
-      Secondary mode uses tee to split the pipeline after primary inference.
-      Each secondary branch has its own DxPreprocess (secondary-mode=true),
-      DxInfer, and DxPostprocess with unique preprocess-id/inference-id.
-      DxGather merges all branches before DxOsd.
+      A secondary dxinfer (mode=secondary) runs on each object found by a
+      primary dxinfer, chained directly after it (and dxtracker). With several
+      parallel secondaries, tee splits the stream and DxGather merges the
+      branches before DxOsd. Each dxinfer has a unique inference-id.
     applies_to:
       - Secondary mode pipelines
       - Cascade detection-classification workflows
     key_points:
-      - Primary chain runs detection (e.g., YoloV5S_PPU)
+      - Primary chain runs detection (e.g., ssd-mobilenetv2-lite_300x300)
       - Secondary branches run on cropped object ROIs
       - Use interval to control secondary inference frequency
       - min-object-width/height filters small objects
-      - target-class-id restricts secondary to specific classes
+      - target-class-id / target-inference-id restrict secondary to specific objects
 
   INS-010:
     domain: UNIVERSAL
     title: Model Path Resolution
     description: >
       All model paths in dx_stream must be absolute or derived from
-      SCRIPT_DIR/SRC_DIR variables. Never hardcode relative paths
+      SCRIPT_DIR. Never hardcode relative paths
       in committed scripts.
     applies_to:
       - All pipeline scripts
     key_points:
-      - Shell scripts use $SRC_DIR/samples/models/<model>.dxnn
+      - Example models live in examples/assets/models/<model>.dxnn (examples/setup.sh)
       - Python scripts accept --model argument
       - Auto-download logic checks existence before running
 

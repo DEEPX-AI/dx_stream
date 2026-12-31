@@ -2,16 +2,18 @@ THIRD-PARTY SOFTWARE NOTICES
 ============================
 
 DX-Stream includes source code derived from the third-party open-source
-projects listed below. Each component remains subject to its own license,
-reproduced in full in this file. These licenses apply only to the
-identified portions; the rest of DX-Stream is licensed under the terms in
-the LICENSE file.
+projects listed below (1-6, 11), data from 7 and 9, and statically linked
+runtime libraries (10); the Windows package also ships the third-party
+binaries listed in 8. Each component remains
+subject to its own license, reproduced in full in this file. These
+licenses apply only to the identified portions; the rest of DX-Stream is
+licensed under the terms in the LICENSE file.
 
 --------------------------------------------------------------------------
 1. OC-SORT
    Source:  https://github.com/noahcao/OC_SORT
    License: MIT
-   Used in: gst-dxstream-plugin/src/tracker/OC_SORT/
+   Used in: src/elements/dxtracker/oc_sort/
 --------------------------------------------------------------------------
 
 MIT License
@@ -40,7 +42,7 @@ SOFTWARE.
 2. OC_SORT_CPP
    Source:  https://github.com/Postroggy/OC_SORT_CPP
    License: MIT
-   Used in: gst-dxstream-plugin/src/tracker/OC_SORT/
+   Used in: src/elements/dxtracker/oc_sort/
 --------------------------------------------------------------------------
 
 MIT License
@@ -69,8 +71,8 @@ SOFTWARE.
 3. lap (Linear Assignment Problem solver, LAPJV)
    Source:  https://github.com/gatagat/lap
    License: BSD-2-Clause
-   Used in: gst-dxstream-plugin/src/tracker/OC_SORT/include/lapjv.hpp
-            gst-dxstream-plugin/src/tracker/OC_SORT/src/lapjv.cpp
+   Used in: src/elements/dxtracker/oc_sort/lapjv.hpp
+            src/elements/dxtracker/oc_sort/lapjv.cpp
 --------------------------------------------------------------------------
 
 BSD 2-Clause License
@@ -102,9 +104,273 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 4. Eigen
    Source:  https://gitlab.com/libeigen/eigen
    License: MPL-2.0 (https://mozilla.org/MPL/2.0/)
-   Used in: gst-dxstream-plugin/src/tracker/OC_SORT/ (header-only library,
+   Used in: src/elements/dxtracker/oc_sort/ (header-only library,
             unmodified; built with EIGEN_MPL2_ONLY)
 --------------------------------------------------------------------------
 
 Eigen is used unmodified and is subject to the Mozilla Public License,
 v. 2.0. The Source Code Form of Eigen is available at the URL above.
+
+--------------------------------------------------------------------------
+5. libyuv
+   Source:  https://chromium.googlesource.com/libyuv/libyuv
+   License: BSD-3-Clause
+   Used in: statically linked into the GStreamer plugin (gstdxstream)
+--------------------------------------------------------------------------
+
+Copyright 2011 The LibYuv Project Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of Google nor the names of its contributors may
+    be used to endorse or promote products derived from this software
+    without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+--------------------------------------------------------------------------
+6. JSON for Modern C++ (nlohmann/json)
+   Source:  https://github.com/nlohmann/json
+   License: MIT
+   Used in: dxpp postprocess libraries (header-only, unmodified)
+--------------------------------------------------------------------------
+
+MIT License 
+
+Copyright (c) 2013-2025 Niels Lohmann
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------
+7. WordNet 3.0 (ImageNet-1k class names)
+   Source:  https://wordnet.princeton.edu/
+   License: WordNet 3.0 license
+   Used in: dxpp built-in labels=imagenet (subprojects/dxpp/src/core/imagenet.cpp,
+            compiled into the dxpp postprocess libraries). Each name is the
+            first lemma of the class's WordNet 3.0 synset.
+--------------------------------------------------------------------------
+
+WordNet Release 3.0
+
+This software and database is being provided to you, the LICENSEE, by
+Princeton University under the following license.  By obtaining, using
+and/or copying this software and database, you agree that you have
+read, understood, and will comply with these terms and conditions.:
+
+Permission to use, copy, modify and distribute this software and
+database and its documentation for any purpose and without fee or
+royalty is hereby granted, provided that you agree to comply with
+the following copyright notice and statements, including the disclaimer,
+and that the same appear on ALL copies of the software, database and
+documentation, including modifications that you make for internal
+use or for distribution.
+
+WordNet 3.0 Copyright 2006 by Princeton University.  All rights reserved.
+
+THIS SOFTWARE AND DATABASE IS PROVIDED "AS IS" AND PRINCETON
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR
+IMPLIED.  BY WAY OF EXAMPLE, BUT NOT LIMITATION, PRINCETON
+UNIVERSITY MAKES NO REPRESENTATIONS OR WARRANTIES OF MERCHANT-
+ABILITY OR FITNESS FOR ANY PARTICULAR PURPOSE OR THAT THE USE
+OF THE LICENSED SOFTWARE, DATABASE OR DOCUMENTATION WILL NOT
+INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR
+OTHER RIGHTS.
+
+The name of Princeton University or Princeton may not be used in
+advertising or publicity pertaining to distribution of the software
+and/or database.  Title to copyright in this software, database and
+any associated documentation shall at all times remain with
+Princeton University and LICENSEE agrees to preserve same.
+
+--------------------------------------------------------------------------
+8. Binaries shipped with DX-Stream on Windows (MSI)
+   The files below are installed unmodified in <install folder>\bin. Their
+   license files, as shipped by vcpkg, are installed in
+   <install folder>\share\licenses\dxstream\.
+   OpenSSL (8.5) is linked statically into mosquitto.dll and rdkafka.dll;
+   no OpenSSL DLL is shipped or needed.
+--------------------------------------------------------------------------
+
+8.1 Eclipse Mosquitto client library 2.0.22 (mosquitto.dll)
+   Source:  https://github.com/eclipse/mosquitto
+   License: EDL-1.0 (BSD-3-Clause), reproduced below.
+            Mosquitto is dual-licensed; DX-Stream elects EDL-1.0.
+            License file: licenses\mosquitto.txt
+
+Eclipse Distribution License - v 1.0
+
+Copyright (c) 2007, Eclipse Foundation, Inc. and its licensors.
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+  Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+  Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+  Neither the name of the Eclipse Foundation, Inc. nor the names of its
+  contributors may be used to endorse or promote products derived from this
+  software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+8.2 librdkafka 2.15.1 (rdkafka.dll)
+   Source:  https://github.com/confluentinc/librdkafka
+   License: BSD-2-Clause, with bundled components under MIT, BSD, zlib,
+            Apache-2.0 and public-domain terms. The full texts are in
+            licenses\librdkafka.txt.
+
+8.3 LZ4 1.11.1 (lz4.dll)
+   Source:  https://github.com/lz4/lz4
+   License: BSD-2-Clause. Full text in licenses\lz4.txt.
+
+8.4 PThreads4W 3.0.0 (pthreadVC3.dll)
+   Source:  https://sourceforge.net/projects/pthreads4w/
+   License: Apache-2.0. Full text in licenses\pthreads.txt. NOTICE file:
+
+PThreads4W - POSIX threads for Windows
+Copyright 1998 John E. Bossom
+Copyright 1999-2018, Pthreads4w contributors
+
+This product includes software developed through the colaborative
+effort of several individuals, each of whom is listed in the file
+CONTRIBUTORS included with this software.
+
+The following files are not covered under the Copyrights
+listed above:
+
+    [1] tests/rwlock7.c
+    [1] tests/rwlock7_1.c
+    [1] tests/rwlock8.c
+    [1] tests/rwlock8_1.c
+    [2] tests/threestage.c
+
+[1] The file tests/rwlock7.c and those similarly named are derived from
+code written by Dave Butenhof for his book 'Programming With POSIX(R)
+Threads'. The original code was obtained by free download from his
+website http://home.earthlink.net/~anneart/family/Threads/source.html
+
+[2] The file tests/threestage.c is taken directly from examples in the
+book "Windows System Programming, Edition 4" by Johnson (John) Hart
+Session 6, Chapter 10. ThreeStage.c
+Several required additional header and source files from the
+book examples have been included inline to simplify compilation.
+The only modification to the code has been to provide default
+values when run without arguments.
+
+8.5 OpenSSL 3.5.10 (linked statically into mosquitto.dll and rdkafka.dll)
+   Source:  https://www.openssl.org/
+   License: Apache-2.0. Full text in licenses\openssl.txt.
+
+--------------------------------------------------------------------------
+9. font8x8 (8x8 bitmap font)
+   Source:  Daniel Hepper (font8x8), based on Marcel Sondaar's public
+            domain fonts and the IBM VGA fonts
+   License: Public Domain
+   Used in: src/elements/dxosd/font8x8.h
+--------------------------------------------------------------------------
+
+No license text is required. Listed for completeness.
+
+--------------------------------------------------------------------------
+10. libstdc++ and libgcc (Linux)
+   Source:  https://gcc.gnu.org/
+   License: GPL-3.0-or-later with the GCC Runtime Library Exception 3.1
+   Used in: linked statically (-static-libstdc++ -static-libgcc) into
+            libgstdxstream.so and libdxstream.so
+--------------------------------------------------------------------------
+
+Under the GCC Runtime Library Exception, a program compiled with GCC and
+linked with these runtime libraries may be distributed under terms of the
+author's choice. The exception text is at
+https://www.gnu.org/licenses/gcc-exception-3.1.html. The Windows package
+uses the Microsoft C++ runtime, which is not bundled (see 8).
+
+--------------------------------------------------------------------------
+11. hiredis 1.1.0
+   Source:  https://github.com/redis/hiredis
+   License: BSD-3-Clause
+   Used in: subprojects/hiredis1/ (build only: dxs-redis-hiredis1.so is
+            linked against it and uses the system libhiredis1.1.0 at run
+            time; no hiredis code is shipped in the binary packages)
+--------------------------------------------------------------------------
+
+Copyright (c) 2009-2011, Salvatore Sanfilippo <antirez at gmail dot com>
+Copyright (c) 2010-2011, Pieter Noordhuis <pcnoordhuis at gmail dot com>
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of Redis nor the names of its contributors may be used
+  to endorse or promote products derived from this software without specific
+  prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

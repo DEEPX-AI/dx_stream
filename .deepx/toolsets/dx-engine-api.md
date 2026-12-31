@@ -22,9 +22,10 @@ The `.dxnn` format is the compiled model binary for DEEPX NPU:
 | Engine Parameter | DxInfer Property | Description |
 |---|---|---|
 | `model_path` | `model-path` | Absolute path to .dxnn file |
-| `batch_size` | `batch-size` | Number of frames per inference batch |
-| `input_width` | (via DxPreprocess `resize-width`) | Model input width |
-| `input_height` | (via DxPreprocess `resize-height`) | Model input height |
+| backend | `infer-backend` | `auto` (DX-RT, then VNPU), `dxrt`, `vnpu` |
+| device | `device-id` | -1 = all devices, n = device n only |
+| `input_width` / `input_height` | (auto-detected from .dxnn) | `dxinfer` resizes internally (`keep-ratio`, `pad-value`) |
+| input format | `color-format`, `input-mean`, `input-std` | Channel order and float32 normalization |
 | `num_outputs` | (auto-detected from .dxnn) | Number of output tensors |
 
 ## Input/Output Shape Information
@@ -39,19 +40,14 @@ The inference engine extracts shape information from the .dxnn file:
 | Output (segmentation) | `[1, N, 117]` + `[1, 32, H, W]` | Proposals + prototype masks |
 | Output (classification) | `[1, 1000]` | 1000-class probability vector |
 
-## Batch Inference
+## Load Control
 
-DxInfer supports batch inference for throughput optimization:
+`dxinfer` has no `batch-size`; it sends one frame (or one object, in secondary mode)
+per request and runs requests asynchronously. To reduce load:
 
 ```bash
-# Batch size of 4 (processes 4 frames per NPU call)
-dxinfer preprocess-id=1 inference-id=1 model-path=/path/model.dxnn batch-size=4
+dxinfer model-path=/path/model.dxnn interval=2   # infer 1 of every 3 frames
 ```
-
-Constraints:
-- batch-size must match the .dxnn model's compiled batch dimension
-- Higher batch sizes increase latency but improve throughput
-- Default batch-size=1 is suitable for most real-time pipelines
 
 ## NPU Scheduling
 
@@ -59,7 +55,7 @@ When multiple DxInfer elements exist in a pipeline (e.g., secondary mode),
 the NPU schedules inference requests internally:
 - Requests are queued and processed in order
 - Primary inference has no priority over secondary
-- Use `interval` on secondary DxPreprocess to reduce secondary inference load
+- Use `interval`, `target-class-id` and `min-object-width/height` on the secondary `dxinfer` to reduce its load
 
 ## Error Conditions
 
@@ -67,5 +63,5 @@ the NPU schedules inference requests internally:
 |---|---|---|
 | "Failed to load model" | .dxnn file not found or corrupted | Check model-path, re-download |
 | "NPU device not available" | Driver not loaded or device busy | Check `dxrt-cli -s`, restart driver |
-| "Input shape mismatch" | DxPreprocess dimensions don't match model | Adjust resize-width/height |
-| "Inference timeout" | NPU hung or overloaded | Reduce batch-size or number of models |
+| Postprocess fails / wrong boxes | Library does not match the model output | Pick the right dxpp library (`model-registry.md`) or user .so |
+| Inference timeout (device does not respond, detected by the backend) | NPU hung or overloaded | Use `interval` or fewer models |

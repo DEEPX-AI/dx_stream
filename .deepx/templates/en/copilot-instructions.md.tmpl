@@ -81,70 +81,69 @@ Only write to `src/` when explicitly requested by the user.
 
 | Element | Purpose |
 |---------|---------|
-| DxPreprocess | Resize, normalize, color-convert for NPU inference |
-| DxInfer | Run .dxnn model inference on NPU |
-| DxPostprocess | Decode raw inference tensors |
-| DxOsd | Draw bounding boxes, labels, overlays |
-| DxRate | Drop excess frames to target FPS |
-| DxScale | Resize frames to required input dimensions |
-| DxTracker | Multi-object tracking with persistent IDs |
-| DxMsgConv | Serialize results to JSON/protobuf |
-| DxMsgBroker | Publish to MQTT or Kafka |
-| DxInputSelector | Select one stream from multiple inputs (N:1) for shared inference |
-| DxOutputSelector | Route inference results back to multiple output streams (1:N) |
+| `DxInfer` | Preprocess, run .dxnn inference (DX-RT or VNPU) and postprocess (dxpp library) |
+| `DxTracker` | Multi-object tracking (OC-SORT, persistent IDs) |
+| `DxOsd` | Draw bounding boxes, labels, masks and keypoints on frames |
+| `DxGather` | Merge metadata of parallel `tee` branches (N:1) |
+| `DxInputSelector` | Select one stream from multiple inputs (N:1) for shared inference |
+| `DxOutputSelector` | Route frames back to per-stream outputs (1:N) |
+| `DxScale` / `DxConvert` | Resize / color-convert frames |
+| `DxMsgConv` | Serialize inference results to JSON (or a user format) |
+| `DxMsgBroker` | Publish serialized messages to MQTT or Kafka |
+| `DxVnpuDec` / `DxVnpuEnc` | DX-H1 V-NPU H.264/H.265 decode / encode (VNPU builds) |
+
+Removed in 4.0: `dxpreprocess`, `dxpostprocess` (merged into `dxinfer`), `dxrate` (use `videorate drop-only=true`), `dxvnpuoverlay`.
 
 ## DX-H1 V-NPU Optional Capability
 
-Build the optional V-NPU plugin with `./build.sh --dxvnpu`; on Windows, set
-`DEEPX_VNPU_DIR` to the V-NPU SDK installation. Confirm `dxvnpudec` and
-`dxvnpuenc` using `gst-inspect-1.0` before using H.264/H.265 hardware codecs.
-Keep these codec elements outside the `application/x-dxvideoraw` multi-stream
-domain. Use `dxinfer backend=dxvnpu` for V-NPU inference, and treat the
-VNPU transform kernel in `dxpreprocess`, `dxscale`, and `dxconvert` as optional
-image-transform acceleration with a valid fallback path.
+VNPU support (`dxs-vnpu.so`, `dxvnpudec`, `dxvnpuenc`) is built when `libdxvnpu` is
+found (meson option `-Dvnpu=auto|enabled|disabled`, `docs/source/docs/02_DX-STREAM_Installation.md`, internal repository only). Confirm `dxvnpudec`
+and `dxvnpuenc` with `gst-inspect-1.0` before using H.264/H.265 hardware codecs. Use
+`dxinfer infer-backend=vnpu` for V-NPU inference (`auto` tries DX-RT first, then VNPU).
+`dxvnpudec ! dxinfer` passes frames zero-copy (DMA-BUF); see `docs/source/docs/Elements/` (internal repository only).
 
 ## 5 Pipeline Categories
 
 | Category | Description | Key Pattern |
 |----------|-------------|-------------|
-| **Single-model** | One model, one stream | `src ! DxPreprocess ! DxInfer ! DxPostprocess ! DxOsd ! sink` |
-| **Multi-model** | Multiple models, sequential | Chain multiple DxInfer stages with distinct preprocess-ids |
-| **Cascaded** | Primary detection feeds secondary classification | `DxInfer ! DxPostprocess ! DxTracker ! tee ! DxPreprocess(secondary-mode=true) ! DxInfer(secondary-mode=true) ! DxGather` |
-| **Parallel** | Multiple streams through shared inference | `DxInputSelector ! DxInfer ! DxOutputSelector` or independent sub-pipelines |
-| **Broker** | Publish results to MQTT/Kafka | `DxInfer ! DxMsgConv ! DxMsgBroker` |
+| **Single-model** | One model, one stream | `src ! decodebin ! dxinfer ! dxosd ! sink` |
+| **Multi-model** | Multiple models, sequential | Chain `dxinfer` stages with distinct `inference-id`s |
+| **Cascaded** | Primary detection feeds secondary classification | `dxinfer inference-id=1 ! dxtracker ! dxinfer mode=secondary target-inference-id=1 inference-id=2 ! dxosd` (parallel secondaries: `tee` … `dxgather`) |
+| **Parallel** | Multiple streams through shared inference | `dxinputselector ! dxinfer ! dxoutputselector` or independent sub-pipelines |
+| **Broker** | Publish results to MQTT/Kafka | `dxinfer ! dxmsgconv ! dxmsgbroker` |
 
 ## Critical Conventions
 
-1. **preprocess-id matching**: DxPreprocess and DxInfer share the same ID
-2. **Queue elements**: `queue` between every processing stage
-3. **DxRate for RTSP**: Always rate-limit RTSP sources
+1. **No 3.x elements**: `dxinfer` does preprocess, inference and postprocess. Never generate `dxpreprocess`, `dxpostprocess`, `dxrate`, `preprocess-id`, `secondary-mode` or `function-name`
+2. **Queue on branches**: Put a `queue` at the start of every `tee` / `dxoutputselector` branch; distinct `inference-id` per `dxinfer`
+3. **Rate limit (optional)**: Use `videorate max-rate=<fps> drop-only=true` after the decoder, or `dxinfer interval=N`
 4. **Absolute model-path**: DxInfer `model-path` must be absolute
 5. **DxMsgConv before DxMsgBroker**: Serialize before publish
 6. **Logging**: `logging.getLogger(__name__)` — no `print()`
 7. **Skill doc is sufficient**: Do NOT read source code unless skill is insufficient
 8. **No hardcoded model paths**: Use variables or config for model path resolution
-9. **Model list**: Query `model_list.json` for model download URLs and expected paths
-10. **PPU model auto-detection**: Auto-detect PPU models by checking model name `_ppu` suffix, `model_list.json` postprocess library, or compiler session context. PPU pipelines omit `DxPostprocess` or use a pass-through library — no separate NMS needed.
-11. **Existing pipeline search**: Before generating a new pipeline, search `pipelines/` and `run_*.sh` scripts for existing examples. If found, ask user: (a) explain existing only, or (b) create new pipeline based on existing. Never silently skip or overwrite.
+9. **Model list**: Example models are `MODELS` in `examples/setup.sh` (`examples/assets/models/`); the dxpp library and `postprocess-params` per model are in `.deepx/toolsets/model-registry.md`
+10. **PPU model auto-detection**: Detect PPU models by the `_ppu` name suffix or compiler session context. PPU models run only with `dxinfer infer-backend=vnpu` (DX-H1) and need a user postprocess .so (`dxpp_postproc_entry`); no built-in dxpp library decodes PPU output.
+11. **Existing pipeline search**: Before generating a new pipeline, search `dx-agent-dev/` sessions and `examples/run_demo.sh` for existing examples. If found, ask user: (a) explain existing only, or (b) create new pipeline based on existing. Never silently skip or overwrite.
 12. **PPU pipeline generation is MANDATORY**: If the compiled .dxnn model is PPU, the agent MUST generate a working pipeline example.
 13. **Mandatory output artifacts**: Every pipeline build session MUST produce: `pipeline.py`, `run_<app>.sh`, `session.json`, `README.md`, `setup.sh`, `run.sh`, `session.log`. The `session.log` must contain actual command output (never a hand-written summary). Run self-verification before presenting the final report.
 14. **x264enc universal rule**: Every `x264enc` in ANY context (shell, Python, pipeline strings) MUST include `bitrate=4000 speed-preset=ultrafast tune=zerolatency` — bare `x264enc` causes deadlocks (pitfall #14)
-15. **DxTracker mandatory for detection**: Any pipeline for an object-detection model (yolo*, ssd, scrfd, etc.) MUST include `dxtracker config-file-path=../../dx_stream/configs/tracker_config.json` between `dxpostprocess` and `dxosd`. Always use this resolved path as the default — never make the tracker conditional or omit it from detection pipelines.
+15. **DxTracker mandatory for detection**: Any pipeline for an object-detection model (ssd, yolo*, face, etc.) MUST include `dxtracker` (OC-SORT defaults, tuned by properties; no config file) between the primary `dxinfer` and `dxosd`. Never make the tracker conditional or omit it from detection pipelines.
 
 ## Pipeline Template
 
 ```
-source ! queue ! DxPreprocess preprocess-id=0 ! queue ! DxInfer preprocess-id=0 model-path=/path/to/model.dxnn ! queue ! DxPostprocess ! queue ! DxOsd ! queue ! sink
+source ! decodebin ! dxinfer model-path=/abs/path/model.dxnn library-file-path=libdxpp_det_rows.so postprocess-params=labels=voc ! dxtracker ! dxosd ! videoconvert ! autovideosink
 ```
 
 ## Quick Reference
 
 ```bash
-./install.sh                         # Install GStreamer plugin bindings
-./setup.sh                           # Download sample models and videos
+# Install: dx-stream deb or scripts/build.sh --install (docs/source/docs/02_DX-STREAM_Installation.md, internal repository only)
+bash examples/setup.sh               # Download example models and videos (examples/assets/)
 dxrt-cli -s                          # Verify NPU availability
 gst-inspect-1.0 dxinfer              # Verify DxInfer plugin
-pytest test/                         # Run unit tests
+python3 .deepx/scripts/validate_app.py <run_app.sh>   # Validate a pipeline script
 ```
 
 {{FRAGMENT:no-placeholder-code}}
@@ -186,6 +185,8 @@ Persistent knowledge in `.deepx/memory/`. Read at task start, update when learni
 
 
 {{FRAGMENT:plan-output}}
+
+{{FRAGMENT:local-mcp-server}}
 
 
 
