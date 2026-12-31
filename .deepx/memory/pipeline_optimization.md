@@ -26,18 +26,17 @@ queue max-size-buffers=10 max-size-bytes=0 max-size-time=0
 
 ---
 
-## DxRate for Frame Rate Control
+## Frame Rate Control (`videorate`)
 
-DxRate drops excess frames to match a target rate. Critical for RTSP and
-high-FPS camera sources.
+`dxrate` was removed in 4.0. Limit a fast source with `videorate` in drop-only mode
+(plain `videorate` duplicates frames to fill the rate):
 
 ```bash
 # Limit to 15 FPS for power efficiency
-dxrate max-rate=15
-
-# Match NPU processing speed (~25 FPS typical)
-dxrate max-rate=25
+... ! decodebin ! videorate max-rate=15 drop-only=true ! ...
 ```
+
+To skip inference without dropping frames, use `dxinfer interval=N` instead.
 
 **Tuning:** Set `max-rate` to match or slightly exceed the NPU's processing
 throughput. Too low wastes NPU capacity; too high overwhelms the pipeline.
@@ -61,12 +60,12 @@ For multi-stream pipelines, balance the load across streams:
 ```bash
 # Selector approach (shared inference, N streams)
 # Total FPS ÷ N = per-stream FPS
-dxinputselector name=in ! dxpreprocess ! dxinfer ! dxpostprocess ! dxosd ! dxoutputselector name=out
+dxinputselector name=in ! dxinfer ! dxoutputselector name=out  (out.src_N ! queue ! dxosd ! ...)
 
 # Independent approach (per-stream inference)
 # Each stream gets full inference FPS, but NPU contention
-stream1: source ! dxpreprocess ! dxinfer ! dxpostprocess ! dxosd ! sink
-stream2: source ! dxpreprocess ! dxinfer ! dxpostprocess ! dxosd ! sink
+stream1: source ! decodebin ! dxinfer ! dxosd ! sink
+stream2: source ! decodebin ! dxinfer ! dxosd ! sink
 ```
 
 ---
@@ -80,9 +79,10 @@ DxTracker adds per-frame computation for multi-object tracking:
 - High object counts (>50) may cause visible FPS impact
 
 **Optimization:**
-- Set tracker `max_age` in config to limit track retention
-- Use `min-object-width`/`min-object-height` on DxPreprocess to reduce small-object detections
-- Increase tracker `min_hits` to filter unstable tracks
+- Set `dxtracker max-age=N` to limit track retention
+- Raise `dxtracker det-thresh` to ignore low-score detections
+- Use `min-object-width`/`min-object-height` on a secondary `dxinfer` to skip small objects
+- Increase `dxtracker min-hits` to filter unstable tracks
 
 ---
 
@@ -94,11 +94,11 @@ DxConvert handles color space conversion. Placement matters for performance:
 # GOOD: Convert once before display
 ... ! dxosd ! dxconvert ! video/x-raw,format=I420 ! sink
 
-# BAD: Convert in middle of inference chain (unnecessary overhead)
-... ! dxpreprocess ! dxconvert ! dxinfer ! ...
+# BAD: Convert in front of dxinfer (unnecessary overhead)
+... ! decodebin ! dxconvert ! dxinfer ! ...
 ```
 
-DxPreprocess handles color conversion internally for NPU input.
+`dxinfer` converts color internally for NPU input (`color-format=rgb|bgr`).
 Only use DxConvert for display format requirements.
 
 ---
@@ -130,28 +130,24 @@ Bottleneck is the element with lowest FPS or highest proctime.
 
 ---
 
-## Batch Inference
+## Skipping Frames (`interval`)
 
-DxInfer supports batch inference for throughput optimization:
+`dxinfer` has no `batch-size`. To lower NPU load, skip inference on some frames:
 
 ```bash
-dxinfer ... batch-size=4
+dxinfer ... interval=2        # infer 1 of every 3 frames; others pass without results
 ```
 
-Trade-offs:
-- **Batch=1**: Lowest latency, one frame per NPU call
-- **Batch=4**: Higher throughput, but 4-frame latency
-- **Batch=8**: Maximum throughput, 8-frame latency
-
-Only use batch > 1 when throughput matters more than latency
-(e.g., offline video processing, multi-stream with selector).
+With a tracker, boxes stay on screen between inferred frames only for tracked
+objects (`max-age` counts inferred frames). A secondary `dxinfer` counts `interval` per track.
 
 ---
 
 ## Zero-Copy Buffer Optimization
 
 dx_stream elements support zero-copy buffer passing where possible:
-- DxPreprocess → DxInfer: Zero-copy when formats match
+- Decoder → DxInfer: no copy; preprocessing writes straight into the NPU input buffer
+- dxvnpudec → dxinfer (DX-H1): DMA-BUF zero-copy (`docs/source/docs/Elements/`, internal repository only)
 - Between queue elements: Always zero-copy (GstBuffer refcounting)
 - DxOsd rendering: In-place modification when possible
 
@@ -169,10 +165,8 @@ Typical latency breakdown for a single-network pipeline:
 | Stage | Typical Latency | Notes |
 |---|---|---|
 | Source decode | 5-15ms | Depends on codec (H.264 < H.265) |
-| DxPreprocess | 1-3ms | Resize + normalize |
 | Queue | <1ms | Buffer passing |
-| DxInfer | 8-25ms | Model-dependent, NPU execution |
-| DxPostprocess | 1-5ms | NMS + decode in CPU .so |
+| DxInfer | 10-30ms | Preprocess + NPU + dxpp postprocess (CPU) |
 | DxTracker | 1-3ms | OC-SORT on CPU |
 | DxOsd | 1-2ms | Drawing overlays |
 | Display | 2-5ms | Video sink rendering |

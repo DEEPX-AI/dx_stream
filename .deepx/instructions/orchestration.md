@@ -21,7 +21,7 @@ Load required knowledge:
 - Common pitfalls
 - Model registry (if model selection needed)
 
-**Gate:** All referenced models exist in model_list.json.
+**Gate:** All referenced models exist (`.dxnn` path) and have a postprocess (dxpp or user .so).
 
 ### Phase 3: Composition
 
@@ -29,7 +29,7 @@ Create pipeline artifacts:
 1. Pipeline string (gst-launch-1.0 compatible)
 2. Shell script wrapper with model download logic
 3. Custom postprocess library (if needed)
-4. Config JSON files (if using config-file-path mode)
+4. Broker config file (if using dxmsgbroker)
 
 **Gate:** Pipeline string parses without syntax errors.
 
@@ -37,7 +37,7 @@ Create pipeline artifacts:
 
 Run validation checks:
 - Element property validation
-- ID matching (preprocess-id, inference-id)
+- ID matching (`inference-id` unique, `target-inference-id`)
 - Queue placement verification
 - Path existence checks
 - Pipeline smoke test (if NPU available)
@@ -99,9 +99,9 @@ User Request
 
 | Error | Recovery Action |
 |---|---|
-| Model not in model_list.json | Suggest closest match or ask user to provide .dxnn |
+| Model not an example model | Ask user to provide the .dxnn and its output format |
 | Postprocess .so not found | Build from source or check install |
-| Element not registered | Run install.sh, check DX-RT version |
+| Element not registered | Install dx-stream (`docs/source/docs/02_DX-STREAM_Installation.md`, internal repository only); check for a removed 3.x element |
 | Pipeline link failure | Check caps negotiation, add videoconvert/dxconvert |
 | Broker connection refused | Verify broker is running, check conn-info |
 

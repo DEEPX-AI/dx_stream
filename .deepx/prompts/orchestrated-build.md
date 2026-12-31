@@ -6,7 +6,7 @@ or require coordinated sub-agent work.
 ## Parameters
 
 - **Primary Task**: `{primary_task}` (e.g., "Multi-stream detection with Kafka publishing")
-- **Models**: `{model_list}` (e.g., ["yolo26n", "EfficientNet_Lite0"])
+- **Models**: `{model_list}` (e.g., ["ssd-mobilenetv2-lite_300x300", "mobilenetv1_224x224"])
 - **Pipeline Categories**: `{categories}` (e.g., [multi_stream, broker])
 - **Input Sources**: `{inputs}` (e.g., ["rtsp://cam1", "rtsp://cam2"])
 
@@ -17,20 +17,21 @@ or require coordinated sub-agent work.
 1. Parse user requirements into pipeline categories
 2. Identify all required models
 3. Determine element composition for each category
-4. Check model availability in model_list.json
+4. Check model availability (`examples/setup.sh` models or user .dxnn) and postprocess
 
 ### Phase 2: Model Preparation
 
 For each model in `{model_list}`:
 ```bash
-./setup.sh --model="{model}.dxnn"
+bash examples/setup.sh          # example models -> examples/assets/models/
+ls examples/assets/models/{model}.dxnn
 ```
 
 ### Phase 3: Pipeline Composition
 
 For each category in `{categories}`:
 1. Load the corresponding pipeline pattern from skill documents
-2. Compose element chain with correct ID matching
+2. Compose element chain with distinct `inference-id`s
 3. Generate pipeline script
 
 ### Phase 4: Integration
@@ -71,8 +72,8 @@ bash run_orchestrated.sh
 
 ```
 Phase 1: 2 categories (multi_stream + broker)
-Phase 2: Download yolov5-s_640x640_ppu.dxnn
-Phase 3: Compose multi-stream pipeline with compositor
+Phase 2: Download ssd-mobilenetv2-lite_300x300.dxnn (examples/setup.sh)
+Phase 3: Compose multi-stream pipeline (dxinputselector ! dxinfer ! dxoutputselector, compositor)
 Phase 4: Add DxMsgConv + DxMsgBroker branch via tee
 Phase 5: Validate combined pipeline
 Phase 6: Deliver scripts + Kafka consumer

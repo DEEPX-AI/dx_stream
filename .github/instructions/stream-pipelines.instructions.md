@@ -1,5 +1,5 @@
 ---
-applyTo: "**/pipeline/**,**/pipelines/**,**/*pipeline*.py"
+applyTo: "dx-agent-dev/**"
 ---
 
 # Pipeline — Contextual Instructions
@@ -12,8 +12,9 @@ Working on dx_stream GStreamer pipeline code.
 - `.deepx/memory/common_pitfalls.md`
 
 ## Rules
-- preprocess-id matching: DxPreprocess and DxInfer must share the same value
-- Queue between every stage
-- DxRate for RTSP sources
-- Absolute model-path for DxInfer
-- DxMsgConv before DxMsgBroker
+- No 3.x elements/properties: `dxpreprocess`, `dxpostprocess`, `dxrate`, `dxvnpuoverlay`, `preprocess-id`, `secondary-mode`, `function-name` are removed in 4.0; `dxinfer` does pre/infer/post
+- Distinct `inference-id` per `dxinfer`; secondary uses `mode=secondary target-inference-id=N`
+- `queue` at the start of every `tee` / `dxoutputselector` branch
+- Rate limit with `videorate max-rate=N drop-only=true` or `dxinfer interval=N`
+- `dxinfer model-path` absolute (or from `$SCRIPT_DIR`); `library-file-path` is a dxpp name or absolute .so path
+- `dxtracker` after the primary `dxinfer`; `dxmsgconv` before `dxmsgbroker`

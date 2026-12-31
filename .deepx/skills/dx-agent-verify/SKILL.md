@@ -33,7 +33,7 @@ for f in pipeline.py session.json README.md setup.sh run.sh session.log; do
 done
 test -f "$SD"/run_*.sh && echo "OK: run_*.sh" || echo "FAIL: run_*.sh missing"
 # Broker pipelines only:
-# test -f "$SD/config/broker_"*.cfg && test -f "$SD/config/msgconv_config.json"
+# test -f "$SD/config/broker_"*.cfg
 ```
 
 ### Step 2: Syntax Validation
@@ -60,13 +60,16 @@ If `--help` fails, the pipeline has import errors or broken argument parsing.
 ```bash
 SCRIPT="$SD/run_"*.sh
 
-# preprocess-id matching
-PP=$(grep -oP 'dxpreprocess[^!]*preprocess-id=\K\d+' "$SCRIPT" | sort)
-INF=$(grep -oP 'dxinfer[^!]*preprocess-id=\K\d+' "$SCRIPT" | sort)
-[ "$PP" = "$INF" ] && echo "OK: preprocess-id" || echo "FAIL: preprocess-id mismatch"
+# No 3.x elements/properties (removed in 4.0)
+grep -nE 'dxpreprocess|dxpostprocess|dxrate|dxvnpuoverlay|preprocess-id|secondary-mode|function-name' "$SCRIPT" \
+    && echo "FAIL: 3.x construct" || echo "OK: no 3.x constructs"
 
-# Queue placement — list element sequence, verify no adjacent dx* without queue
-grep -oP '(dxpreprocess|dxinfer|dxpostprocess|dxtracker|dxosd|dxmsgconv|dxmsgbroker|queue)' \
+# inference-id unique per dxinfer
+DUP=$(grep -oP 'dxinfer[^!]*inference-id=\K\d+' "$SCRIPT" | sort | uniq -d)
+[ -z "$DUP" ] && echo "OK: inference-id unique" || echo "FAIL: duplicate inference-id $DUP"
+
+# Element order + queue on tee/dxoutputselector branches (or run validate_app.py)
+grep -oP '(dxinputselector|dxinfer|dxtracker|dxgather|dxosd|dxoutputselector|dxmsgconv|dxmsgbroker|tee|queue)' \
     "$SCRIPT" | tr '\n' ' '; echo ""
 
 # Absolute model-path (must start with / or $)
@@ -81,9 +84,9 @@ if grep -q 'dxmsgbroker' "$SCRIPT"; then
     [ "$CL" -lt "$BL" ] 2>/dev/null && echo "OK: conv<broker" || echo "FAIL: conv must precede broker"
 fi
 
-# RTSP only: DxRate present
+# RTSP only: rate limit is optional (videorate max-rate=N drop-only=true)
 if grep -q 'rtsp://' "$SCRIPT"; then
-    grep -q 'dxrate' "$SCRIPT" && echo "OK: DxRate" || echo "FAIL: RTSP without DxRate"
+    grep -q 'videorate' "$SCRIPT" && echo "OK: videorate" || echo "INFO: RTSP without videorate"
 fi
 ```
 
@@ -92,9 +95,9 @@ fi
 ```bash
 gst-inspect-1.0 dxinfer > /dev/null 2>&1 \
     && echo "OK: dxinfer registered" \
-    || echo "WARN: dxinfer not registered (run ./install.sh)"
+    || echo "WARN: dxinfer not registered (install dx-stream; see docs/source/docs/02_DX-STREAM_Installation.md, internal repository only)"
 
-python3 .deepx/scripts/validate_app.py 2>/dev/null \
+python3 .deepx/scripts/validate_app.py $SCRIPT 2>/dev/null \
     && echo "OK: framework validation" \
     || echo "INFO: framework validator unavailable or reported issues"
 ```
@@ -139,11 +142,12 @@ After ALL checks pass, produce this report:
 - [x] config/ — JSON OK (if applicable)
 
 ### Pipeline Checks
-- [x] preprocess-id matching
-- [x] Queue placement between DX elements
+- [x] No 3.x elements/properties
+- [x] inference-id unique, target-inference-id matches
+- [x] Queue on tee/dxoutputselector branches
 - [x] model-path absolute
 - [x] DxMsgConv before DxMsgBroker (broker only)
-- [x] DxRate after RTSP (RTSP only)
+- [x] videorate drop-only after RTSP (optional, RTSP only)
 
 ### Environment
 - [x] dxinfer plugin registered
@@ -180,7 +184,7 @@ re-capture actual command output before claiming completion.
 ## Anti-Patterns (DO NOT)
 
 - Do NOT claim "done" without running the gate function first
-- Do NOT skip property validation — preprocess-id mismatches cause silent failures
+- Do NOT skip property validation — a wrong target-inference-id silently skips secondary inference
 - Do NOT substitute "I verified mentally" for actual command output
 - Do NOT reference dx_app, C++ apps, factory pattern, or parent project paths
 - Do NOT produce a report with unchecked items — every box must have evidence

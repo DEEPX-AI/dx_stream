@@ -1,0 +1,5 @@
+[wrap-git]
+url = https://chromium.googlesource.com/libyuv/libyuv
+revision = 8a0ee9fbd26ee2fc4e198907ed5b14a89a292a6b
+depth = 1
+method = cmake

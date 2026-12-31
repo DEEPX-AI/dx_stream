@@ -30,26 +30,24 @@ gst-inspect-1.0 dxinfer
 # List all dx_stream elements
 gst-inspect-1.0 | grep dxstream
 
-# Expected: current dxstream elements listed under 'dxstream' plugin
-# dxstream: dxpreprocess
+# Expected: 4.0 elements listed under the 'dxstream' plugin
 # dxstream: dxinfer
-# dxstream: dxpostprocess
 # dxstream: dxtracker
 # dxstream: dxosd
 # dxstream: dxgather
 # dxstream: dxinputselector
 # dxstream: dxoutputselector
-# dxstream: dxrate
 # dxstream: dxmsgconv
 # dxstream: dxmsgbroker
 # dxstream: dxscale
 # dxstream: dxconvert
+# dxstream: dxvnpudec, dxvnpuenc   (DX-H1 builds with VNPU only)
 ```
 
 If elements are not listed:
-1. Run `./install.sh && ./build.sh` from dx_stream root
-2. Check `GST_PLUGIN_PATH` includes the dx_stream plugin directory
-3. Verify DX-RT version compatibility
+1. Install the `dx-stream` package, or build from source (`docs/source/docs/02_DX-STREAM_Installation.md`, internal repository only)
+2. Clear the registry cache: `rm -rf ~/.cache/gstreamer-1.0`
+3. Check backends: `dxrt-v2` (DX-RT) and/or `libdxvnpu` (DX-H1) must be installed
 
 ---
 
@@ -57,21 +55,20 @@ If elements are not listed:
 
 ```bash
 # Check DX-RT version
-dpkg -l | grep dx-runtime
-# or
-dxrt-cli --version
+dpkg -l | grep -E 'dxrt-v2|libdxvnpu'
 
 # Check dx_stream version
-cat release.ver  # from dx_stream root
+dpkg -l dx-stream          # package install
+cat release.ver            # source tree
 
 # Check GStreamer version
 gst-launch-1.0 --version
 ```
 
 **Minimum requirements:**
-- DX-RT >= 3.0.0
-- GStreamer >= 1.14.0
-- Python >= 3.8 (for pydxs bindings)
+- DX-RT: `dxrt-v2` (for `infer-backend=dxrt`)
+- GStreamer >= 1.16 (`captureTime` in dxmsgconv needs >= 1.22)
+- Python >= 3.8 (for `pydxstream` probes, optional)
 
 ---
 
@@ -130,7 +127,7 @@ if gst-inspect-1.0 dxinfer > /dev/null 2>&1; then
     ELEMENTS=$(gst-inspect-1.0 2>/dev/null | grep -c dxstream)
     echo "REGISTERED ($ELEMENTS elements)"
 else
-    echo "NOT REGISTERED (run install.sh + build.sh)"
+    echo "NOT REGISTERED (see docs/source/docs/02_DX-STREAM_Installation.md, internal repository only)"
 fi
 
 # 4. Display
@@ -143,7 +140,7 @@ fi
 
 # 5. Postprocess libraries
 echo -n "Postprocess libs: "
-LIBS=$(ls /usr/local/share/gstdxstream/lib/libpostprocess_*.so 2>/dev/null | wc -l)
+LIBS=$(ls /opt/deepx/stream/lib/dxpp/libdxpp_*.so 2>/dev/null | wc -l)
 echo "$LIBS libraries installed"
 
 echo "=== Check Complete ==="

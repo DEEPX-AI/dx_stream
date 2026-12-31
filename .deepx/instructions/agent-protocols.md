@@ -7,7 +7,8 @@
 - `.deepx/toolsets/dx-stream-elements.md` for element properties
 - `.deepx/memory/common_pitfalls.md` for known issues
 
-Verify the model exists in `model_list.json` before using it.
+Verify the model `.dxnn` exists (example models: `examples/setup.sh`) and has a postprocess
+(dxpp library in `.deepx/toolsets/model-registry.md`, or a user .so) before using it.
 
 ## Protocol 2: Ask Before Assuming
 
@@ -30,8 +31,8 @@ Deliver pipeline artifacts incrementally:
 Before declaring completion:
 - Parse the pipeline string for syntax errors
 - Verify element property names against `.deepx/toolsets/dx-stream-elements.md`
-- Check preprocess-id / inference-id matching
-- Verify queue placement between elements
+- No 3.x elements/properties; distinct `inference-id`, valid `target-inference-id`
+- Verify a queue starts each tee/dxoutputselector branch
 - Confirm model and postprocess library paths
 
 ## Protocol 5: Skill Document Sufficiency
@@ -47,7 +48,7 @@ When a pipeline fails:
 2. Common failures: element not found, property not valid, link negotiation failed
 3. Verify GStreamer plugin registration: `gst-inspect-1.0 dxinfer`
 4. Check model file exists and is readable
-5. Check postprocess .so exists and exports PostProcess
+5. Check the postprocess .so is found (dxpp name or absolute path) and exports `dxpp_postproc_entry`
 
 ## Protocol 7: Memory Updates
 
@@ -69,11 +70,10 @@ When routing from dx-stream-builder to dx-pipeline-builder, pass:
 
 | Artifact | Directory |
 |---|---|
-| Pipeline shell scripts | `dx_stream/pipelines/<category>/` |
-| Python pipeline scripts | `dx_stream/pipelines/<category>/` |
-| Postprocess C++ libraries | `dx_stream/custom_library/postprocess_library/<Model>/` |
-| Config JSON files | `dx_stream/configs/<Model>/` |
-| Test scripts | `test/` |
+| Pipeline shell / Python scripts | `dx-agent-dev/<session_id>/` |
+| User postprocess libraries | `dx-agent-dev/<session_id>/` (built `.so`, absolute path in `dxinfer`) |
+| Broker config files | `dx-agent-dev/<session_id>/config/` |
+| Example models / videos | `examples/assets/{models,videos}/` |
 
 ## Protocol 10: No Hardcoded Paths
 
@@ -83,12 +83,11 @@ Never hardcode absolute paths in committed scripts. Always derive paths from
 ```bash
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DX_STREAM_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-SRC_DIR="$DX_STREAM_ROOT/dx_stream"
-MODEL_PATH="$SRC_DIR/samples/models/$MODEL_NAME"
+MODEL_PATH="$DX_STREAM_ROOT/examples/assets/models/$MODEL_NAME"
 ```
 
-Exception: postprocess library paths use the system install location
-`/usr/local/share/gstdxstream/lib/` which is consistent across installs.
+Exception: built-in postprocess libraries are given by name (`libdxpp_det_rows.so`);
+`dxinfer` finds them in `$DXPP_MODULE_PATH` or `/opt/deepx/stream/lib/dxpp`.
 
 ## Protocol 11: Platform Verification
 
@@ -101,10 +100,10 @@ dxrt-cli -s 2>/dev/null || echo "WARNING: NPU not detected"
 # 2. Verify GStreamer plugin is registered
 gst-inspect-1.0 dxinfer > /dev/null 2>&1 || {
     echo "ERROR: dxinfer element not registered"
-    echo "Run: ./install.sh && ./build.sh"
+    echo "Install dx-stream: see docs/source/docs/02_DX-STREAM_Installation.md (internal repository only)"
     exit 1
 }
 
-# 3. Check DX-RT version
-dpkg -l | grep dx-runtime || echo "WARNING: DX-RT package not found"
+# 3. Check a backend is installed (DX-RT or DX-H1 VNPU)
+dpkg -l | grep -E 'dxrt-v2|libdxvnpu' || echo "WARNING: no inference backend package found"
 ```

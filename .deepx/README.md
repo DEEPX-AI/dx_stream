@@ -7,7 +7,7 @@
 
 ```bash
 # Validate a pipeline script
-python3 .deepx/scripts/validate_app.py dx_stream/pipelines/single_network/object_detection/run_yolo26n.sh
+python3 .deepx/scripts/validate_app.py dx-agent-dev/<session_id>/run_<app>.sh
 
 # Validate .deepx/ integrity
 python3 .deepx/scripts/validate_framework.py
@@ -31,7 +31,7 @@ Based on what the task involves, read **only** the matching rows:
 | **Architecture, structure** | `instructions/architecture.md` |
 | **Coding rules, conventions** | `instructions/coding-standards.md` |
 | **GStreamer elements, properties** | `toolsets/dx-stream-elements.md` |
-| **Metadata, pydxs, DXObjectMeta** | `toolsets/dx-stream-metadata.md` |
+| **Metadata, pydxstream, dxs_object_t** | `toolsets/dx-stream-metadata.md` |
 | **Orchestration, lifecycle** | `instructions/orchestration.md` |
 | **Agent protocols, routing** | `instructions/agent-protocols.md` |
 | **Brainstorm, plan, design** | `skills/dx-agent-brainstorm/SKILL.md` |
@@ -85,9 +85,9 @@ Based on what the task involves, read **only** the matching rows:
       SKILL.md                           # Process skill
   toolsets/
     dx-stream-elements.md                # Current element property reference
-    dx-stream-metadata.md                # pydxs metadata API reference
+    dx-stream-metadata.md                # pydxstream / C metadata API reference
     dx-engine-api.md                     # DX-RT inference engine reference
-    model-registry.md                    # model_list.json reference
+    model-registry.md                    # example models + dxpp library map
   memory/
     MEMORY.md                            # Memory index
     common_pitfalls.md                   # 10 known pitfalls [DX_STREAM] + [UNIVERSAL]
@@ -128,57 +128,59 @@ This knowledge base supports five AI coding tools:
 
 | Element | Category | Purpose |
 |---------|----------|---------|
-| `DxPreprocess` | Inference | Resize, normalize, color-convert frames for NPU |
-| `DxInfer` | Inference | Run .dxnn model inference on NPU |
-| `DxPostprocess` | Inference | Decode tensors into detections/classifications |
+| `DxInfer` | Inference | Preprocess, run .dxnn inference (DX-RT or VNPU), postprocess (dxpp library) |
 | `DxTracker` | Analysis | Multi-object tracking (OC-SORT, persistent IDs) |
-| `DxOsd` | Display | Draw bounding boxes, labels, keypoints |
-| `DxGather` | Routing | N-to-1 merge for secondary mode branches |
-| `DxInputSelector` | Routing | N-to-1 round-robin input (multi-stream) |
+| `DxOsd` | Display | Draw bounding boxes, labels, masks, keypoints |
+| `DxGather` | Routing | N-to-1 metadata merge for parallel `tee` branches |
+| `DxInputSelector` | Routing | N-to-1 input (multi-stream, shared inference) |
 | `DxOutputSelector` | Routing | 1-to-N output demux (multi-stream) |
-| `DxRate` | Rate Control | Frame rate limiting (essential for RTSP) |
-| `DxMsgConv` | Messaging | Serialize DXObjectMeta to JSON |
-| `DxMsgBroker` | Messaging | Publish JSON to Kafka or MQTT |
+| `DxMsgConv` | Messaging | Serialize object metadata to JSON (or a user format) |
+| `DxMsgBroker` | Messaging | Publish messages to Kafka or MQTT |
 | `DxScale` | Transform | Resize video frames |
 | `DxConvert` | Transform | Color space conversion |
-| `DxVnpuDec` | Optional Codec | DX-H1 V-NPU H.264/H.265 hardware decode (`dxvnpudec`, `--dxvnpu`) |
-| `DxVnpuEnc` | Optional Codec | DX-H1 V-NPU H.264/H.265 hardware encode (`dxvnpuenc`, `--dxvnpu`) |
+| `DxVnpuDec` | Optional Codec | DX-H1 V-NPU H.264/H.265 hardware decode (VNPU builds) |
+| `DxVnpuEnc` | Optional Codec | DX-H1 V-NPU H.264/H.265 hardware encode (VNPU builds) |
 
-`dxvnpudec` and `dxvnpuenc` are optional DX-H1 V-NPU codec elements. Build them
-with `./build.sh --dxvnpu`; on Windows, configure `DEEPX_VNPU_DIR`. The current
-element surface is defined by `toolsets/dx-stream-elements.md` and runtime
-`gst-inspect-1.0`, not a fixed element total.
+Removed in 4.0: `dxpreprocess`, `dxpostprocess` (merged into `dxinfer`), `dxrate`
+(use `videorate max-rate=N drop-only=true`), `dxvnpuoverlay`. `dxvnpudec`/`dxvnpuenc`
+are built when `libdxvnpu` is found (meson option `-Dvnpu`, `docs/source/docs/02_DX-STREAM_Installation.md`, internal repository only). The
+element surface is defined by `toolsets/dx-stream-elements.md`, `docs/source/docs/Elements/` (internal repository only) and
+runtime `gst-inspect-1.0`.
 
 ## 5 Pipeline Categories
 
 | Category | Pattern | Key Elements |
 |----------|---------|-------------|
-| **Single-model** | `src ! DxPreprocess ! DxInfer ! DxPostprocess ! DxOsd ! sink` | Core 3 + OSD |
-| **Multi-model** | Chain DxInfer stages with distinct preprocess-ids | Multiple inference |
-| **Cascaded** | `DxPostprocess ! tee ! DxPreprocess(secondary) ! DxInfer ! DxGather` | Secondary mode |
-| **Parallel** | `DxInputSelector ! shared DxInfer ! DxOutputSelector` | Multi-stream |
-| **Broker** | `DxPostprocess ! DxMsgConv ! DxMsgBroker` | MQTT/Kafka publish |
+| **Single-model** | `src ! decodebin ! dxinfer ! dxosd ! sink` | dxinfer + OSD |
+| **Multi-model** | Chain `dxinfer` stages with distinct `inference-id`s | Multiple inference |
+| **Cascaded** | `dxinfer ! dxtracker ! dxinfer mode=secondary target-inference-id=1` (parallel: `tee` … `dxgather`) | Secondary mode |
+| **Parallel** | `dxinputselector ! shared dxinfer ! dxoutputselector` | Multi-stream |
+| **Broker** | `dxinfer ! dxmsgconv ! dxmsgbroker` | MQTT/Kafka publish |
 
 ## Critical Conventions
 
-1. **Preprocess-ID matching**: DxPreprocess and DxInfer must share the same `preprocess-id`
-2. **Queue elements**: Place `queue` between every dx_stream element pair
-3. **DxRate for RTSP**: Always insert DxRate after RTSP/variable-rate sources
-4. **Absolute paths**: `model-path` and `library-file-path` must be absolute
+1. **No 3.x constructs**: no `dxpreprocess`, `dxpostprocess`, `dxrate`, `preprocess-id`, `secondary-mode`, `function-name`
+2. **Queue on branches**: `queue` at the start of every `tee` / `dxoutputselector` branch
+3. **Rate limit (optional)**: `videorate max-rate=N drop-only=true` or `dxinfer interval=N`
+4. **Paths**: `model-path` absolute; `library-file-path` a dxpp name or an absolute user .so
 5. **DxMsgConv before DxMsgBroker**: Always serialize before publishing
-6. **DxTracker after DxPostprocess**: Tracker needs DXObjectMeta, not raw tensors
-7. **Model auto-download**: Shell scripts must include `setup.sh` download logic
+6. **DxTracker after the primary dxinfer**: before any secondary `dxinfer` and `dxosd`
+7. **Model auto-download**: Shell scripts check the model and run `examples/setup.sh`
 8. **Headless check**: Test `$DISPLAY` before using video sinks
 
-## Supported Models (14)
+## Example Models (7)
 
-| Task | Models |
-|------|--------|
-| Object Detection | YoloV5S, YoloV5S_PPU, yolo26n, YoloV7, YoloV8N, YoloV9S, YoloXS, YOLOV11N |
-| Face Detection | SCRFD500M, YOLOv5s_Face |
-| Pose Estimation | yolo26n-pose, yolov8m_pose |
-| Segmentation | yolo26n-seg |
-| Classification | EfficientNet_Lite0 |
+| Task | Model | dxpp library |
+|------|-------|--------------|
+| Object Detection | ssd-mobilenetv2-lite_300x300 | `libdxpp_det_rows.so` (`labels=voc`) |
+| Face Detection | ulfgfd-rfb_240x320 | `libdxpp_det_rows.so` |
+| Pose Estimation | centerpose_repvgg-a0_416x416 | `libdxpp_pose_center.so` |
+| Instance Segmentation | yolact_regnet-x800mf_512x512 | `libdxpp_inst_proto.so` (`labels=coco`) |
+| Semantic Segmentation | deeplabv3plus_mobilenetv2_512x512 | `libdxpp_seg_map.so` |
+| Depth | fastdepth_224x224 | `libdxpp_depth_map.so` |
+| Classification | mobilenetv1_224x224 | `libdxpp_cls_topk.so` (`labels=imagenet`) |
+
+Other models need a user postprocess .so (`dxpp_postproc_entry`). See `toolsets/model-registry.md`.
 
 ## Hardware
 

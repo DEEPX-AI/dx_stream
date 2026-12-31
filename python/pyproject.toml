@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pydxstream"
+dynamic = ["version"]
+description = "DX-Stream metadata access from Python (ctypes over libdxstream.so.4 / dxstream-4.dll)"
+readme = "README.md"
+license = { text = "Proprietary" }
+requires-python = ">=3.8"
+
+[tool.setuptools]
+py-modules = ["pydxstream"]
+
+[tool.setuptools.dynamic]
+version = { attr = "pydxstream.__version__" }

@@ -1,19 +1,20 @@
 ---
 description: Rules for GStreamer pipeline source files in dx_stream
-globs: ["**/pipeline/**", "**/pipelines/**", "**/*pipeline*.py"]
+globs: ["dx-agent-dev/**"]
 ---
 
 **Response Language**: Match your response language to the user's prompt language — when asking questions or responding, use the same language the user is using.
 
 # Pipeline Rules
 
-- preprocess-id matching: DxPreprocess and DxInfer share the same value
-- Queue between every GStreamer processing stage
-- DxRate for RTSP sources to limit frame rate
-- DxInfer model-path must be absolute filesystem path
-- DxMsgConv before DxMsgBroker for message publishing
+- No 3.x elements/properties: `dxpreprocess`, `dxpostprocess`, `dxrate`, `dxvnpuoverlay`, `preprocess-id`, `secondary-mode`, `function-name` are removed in 4.0; `dxinfer` does pre/infer/post
+- Distinct `inference-id` per `dxinfer`; secondary uses `mode=secondary target-inference-id=N`
+- `queue` at the start of every `tee` / `dxoutputselector` branch
+- Rate limit with `videorate max-rate=N drop-only=true` or `dxinfer interval=N`
+- `dxinfer model-path` absolute (or from `$SCRIPT_DIR`); `library-file-path` is a dxpp name or absolute .so path
+- `dxtracker` after the primary `dxinfer`; `dxmsgconv` before `dxmsgbroker`
 - Read `.deepx/skills/dx-agent-stream-build-pipeline/SKILL.md` for full patterns
 - **Template Compliance**: Use templates as-is, default single sink. Dual output (tee) allowed with `x264enc tune=zerolatency` (MANDATORY — without it pipeline deadlocks)
 - **Path resolution in dx-agent-dev**: Use `DX_STREAM_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"`, NOT production 3-level-up pattern
-- **Mandatory deliverables**: Every pipeline build MUST produce `session.json`, `README.md`, `run_<app>.sh`, `pipeline.py`. README.md MUST include venv activation (`source ../../venv-dx_stream/bin/activate`) — `pydxs` is only available inside the venv (pitfall #15)
+- **Mandatory deliverables**: Every pipeline build MUST produce `session.json`, `README.md`, `run_<app>.sh`, `pipeline.py`. README.md states the prerequisites (DX-Stream 4.0 package, DX-RT v2, `pydxstream` for Python pipelines — pitfall #15)
 - **x264enc universal rule**: Every `x264enc` in any context MUST include `bitrate=4000 speed-preset=ultrafast tune=zerolatency`

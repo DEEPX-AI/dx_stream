@@ -1,0 +1,4 @@
+{
+  global: gst_plugin_dxstream_*;
+  local: *;
+};

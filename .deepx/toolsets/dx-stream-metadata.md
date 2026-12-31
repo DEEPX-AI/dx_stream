@@ -1,202 +1,98 @@
-# dx_stream Metadata Reference (pydxs)
+# dx_stream Metadata Reference (pydxstream, C API) — 4.0
 
-> **SDK Source of Truth**: [Writing Your Own Application](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/Writing_Your_Own_Application/), [User Metadata Guide](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/Appendix_User_Metadata_Guide/)
+> **Source of truth**: [`python/README.md`](../../python/README.md) (pydxstream),
+> `docs/source/docs/04_Writing_Your_Own_Application.md` (C API `<dxstream/dxs_c_api.h>`, user .so interfaces; internal repository only),
+> headers in `/opt/deepx/stream/include`. The 3.x `pydxs` package (`DXFrameMeta`,
+> `DXObjectMeta`) no longer exists.
 
 ## Overview
 
-The `pydxs` Python package provides bindings for accessing GStreamer buffer metadata
-produced by dx_stream elements. Located at `bindings/python/pydxs/`.
+`dxinfer` attaches one frame meta per buffer and adds objects to it. `dxtracker` fills
+`track_id`; secondary `dxinfer` adds attributes/features to objects; primary classification
+becomes frame attributes.
 
-## Metadata Types
+- **Python**: `pydxstream` — one pure-Python module (`ctypes` over `libdxstream.so.4`),
+  installed from the wheel in the release bundle: `pip install pydxstream-<version>-py3-none-any.whl`.
+  Python 3.8+, used with PyGObject (`gi`, `Gst`).
+- **C/C++**: `#include <dxstream/dxs_c_api.h>`, link with `pkg-config --cflags --libs dxstream`
+  (`PKG_CONFIG_PATH=/opt/deepx/stream/lib/pkgconfig`).
 
-### DXFrameMeta
+## Python API
 
-Per-frame metadata attached to every GstBuffer flowing through the pipeline.
+| Function | |
+|---|---|
+| `dxs.get_frame(buffer)` | Read-only `Frame` or `None` |
+| `dxs.writable(info)` | `with` block yielding a writable `Frame` (makes the probe buffer writable) |
+| `dxs.writable_frame(buffer)` | For a buffer you own (appsrc, tests) |
 
-**Fields:**
+| `Frame` | `Object` |
+|---|---|
+| `stream_id` `flags` `source_id` | `box` (`Rect`) `confidence` `label` `track_id` `label_name` `inference_id` |
+| `objects` `add_object(box=, confidence=, label=, track_id=, label_name=)` `remove_object(o)` `merge_objects(src)` | `keypoints` `obb` `features`/`set_feature()` `mask`/`set_mask()` |
+| `seg_map` `depth_map` | |
+| `tensors(inference_id)` `add_tensor(...)` (needs `dxinfer attach-tensors=true`) | same |
+| `attributes` `add_attribute(inference_id, label, score, name=)` | same |
+| `add_user_bytes(type, bytes)` `get_user_bytes(type)` | same |
 
-| Field | Type | Description |
-|---|---|---|
-| `frame_id` | int | Sequential frame counter |
-| `timestamp` | int | Frame timestamp in nanoseconds |
-| `width` | int | Frame width in pixels |
-| `height` | int | Frame height in pixels |
-| `objects` | list[DXObjectMeta] | List of detected objects in this frame |
+Constants: `LABEL_NONE` (-1), `TRACK_ID_NONE` (0), `FRAME_FLAG_NOT_INFERRED` (1), `DType`.
 
-**Python Access:**
-```python
-import pydxs
-
-def probe_callback(pad, info):
-    buffer = info.get_buffer()
-    frame_meta = pydxs.DXFrameMeta.from_buffer(buffer)
-    if frame_meta:
-        print(f"Frame {frame_meta.frame_id}: "
-              f"{frame_meta.width}x{frame_meta.height}, "
-              f"{len(frame_meta.objects)} objects")
-    return Gst.PadProbeReturn.OK
-```
-
-### DXObjectMeta
-
-Per-detected-object metadata. One DXObjectMeta per detected object in the frame.
-
-**Fields:**
-
-| Field | Type | Description |
-|---|---|---|
-| `class_id` | int | Object class index |
-| `label` | str | Human-readable class name |
-| `confidence` | float | Detection confidence score (0.0-1.0) |
-| `x` | float | Bounding box top-left X coordinate |
-| `y` | float | Bounding box top-left Y coordinate |
-| `w` | float | Bounding box width |
-| `h` | float | Bounding box height |
-| `track_id` | int | Tracker-assigned persistent ID (-1 if no tracker) |
-| `keypoints` | list | Pose keypoints (empty if not pose model) |
-
-**Python Access:**
-```python
-for obj in frame_meta.objects:
-    print(f"  class={obj.class_id} ({obj.label}) "
-          f"conf={obj.confidence:.2f} "
-          f"bbox=({obj.x:.0f},{obj.y:.0f},{obj.w:.0f},{obj.h:.0f}) "
-          f"track_id={obj.track_id}")
-
-    if obj.keypoints:
-        for kp in obj.keypoints:
-            print(f"    keypoint: ({kp.x:.0f}, {kp.y:.0f}) conf={kp.confidence:.2f}")
-```
-
-### DXTensorMeta
-
-Raw inference tensor output, available after DxInfer and before DxPostprocess.
-Used for custom postprocessing in Python.
-
-**Fields:**
-
-| Field | Type | Description |
-|---|---|---|
-| `inference_id` | int | Matching inference-id from DxInfer |
-| `num_outputs` | int | Number of output tensors |
-| `output_shapes` | list[tuple] | Shape of each output tensor |
-| `output_data` | list[numpy.ndarray] | Raw tensor data as numpy arrays |
-
-**Python Access:**
-```python
-import numpy as np
-
-def tensor_probe(pad, info):
-    buffer = info.get_buffer()
-    tensor_meta = pydxs.DXTensorMeta.from_buffer(buffer)
-    if tensor_meta:
-        for i in range(tensor_meta.num_outputs):
-            shape = tensor_meta.output_shapes[i]
-            data = tensor_meta.output_data[i]
-            print(f"  Output {i}: shape={shape}, dtype={data.dtype}")
-    return Gst.PadProbeReturn.OK
-```
-
-## Probe Callback Patterns
-
-### Adding a Probe to a Pipeline Element
+## Probe example
 
 ```python
 import gi
 gi.require_version('Gst', '1.0')
 from gi.repository import Gst, GLib
-import pydxs
+import pydxstream as dxs
 
 Gst.init(None)
-
-pipeline_str = (
-    'urisourcebin uri=file:///path/video.mp4 ! decodebin ! '
-    'dxpreprocess preprocess-id=1 resize-width=640 resize-height=640 ! queue ! '
-    'dxinfer preprocess-id=1 inference-id=1 model-path=/path/model.dxnn ! queue ! '
-    'dxpostprocess name=postprocess inference-id=1 '
-    '    library-file-path=/usr/local/share/gstdxstream/lib/libpostprocess_yolov8n.so '
-    '    function-name=PostProcess ! queue ! '
-    'dxosd ! videoconvert ! fpsdisplaysink sync=false'
+pipeline = Gst.parse_launch(
+    'filesrc location=/abs/video.mp4 ! decodebin ! '
+    'dxinfer name=det model-path=/abs/ssd-mobilenetv2-lite_300x300.dxnn keep-ratio=false '
+    'library-file-path=libdxpp_det_rows.so postprocess-params=labels=voc ! '
+    'dxtracker name=trk ! dxosd ! videoconvert ! fakesink sync=false'
 )
 
-pipeline = Gst.parse_launch(pipeline_str)
-
-
-def on_detection(pad, info):
-    """Probe after DxPostprocess to access detection results."""
-    buffer = info.get_buffer()
-    frame_meta = pydxs.DXFrameMeta.from_buffer(buffer)
-
-    if frame_meta and frame_meta.objects:
-        for obj in frame_meta.objects:
-            if obj.confidence > 0.7:
-                print(f"High-confidence detection: "
-                      f"class={obj.label} conf={obj.confidence:.2f}")
-
+def on_buffer(pad, info):
+    frame = dxs.get_frame(info.get_buffer())
+    if frame:
+        for obj in frame.objects:
+            print(obj.label_name, obj.confidence, obj.box, obj.track_id)
     return Gst.PadProbeReturn.OK
 
-
-# Attach probe to DxPostprocess src pad
-postprocess = pipeline.get_by_name('postprocess')
-src_pad = postprocess.get_static_pad('src')
-src_pad.add_probe(Gst.PadProbeType.BUFFER, on_detection)
-
+pipeline.get_by_name('trk').get_static_pad('src').add_probe(Gst.PadProbeType.BUFFER, on_buffer)
 pipeline.set_state(Gst.State.PLAYING)
-loop = GLib.MainLoop()
-
-try:
-    loop.run()
-except KeyboardInterrupt:
-    pass
-finally:
-    pipeline.set_state(Gst.State.NULL)
+bus = pipeline.get_bus()
+bus.timed_pop_filtered(Gst.CLOCK_TIME_NONE, Gst.MessageType.EOS | Gst.MessageType.ERROR)
+pipeline.set_state(Gst.State.NULL)
 ```
 
-### Counting Detections Per Class
+Editing results:
 
 ```python
-from collections import defaultdict
-
-class_counts = defaultdict(int)
-
-def counting_probe(pad, info):
-    buffer = info.get_buffer()
-    frame_meta = pydxs.DXFrameMeta.from_buffer(buffer)
-    if frame_meta:
-        for obj in frame_meta.objects:
-            class_counts[obj.label] += 1
+def probe(pad, info):
+    with dxs.writable(info) as frame:
+        for obj in frame.objects:          # snapshot list: removing while looping is safe
+            if obj.confidence < 0.5:
+                frame.remove_object(obj)
     return Gst.PadProbeReturn.OK
 ```
 
-### Filtering Objects by Region
+## Rules
 
-```python
-def region_filter_probe(pad, info):
-    """Only print objects in a specific region of interest."""
-    ROI_X, ROI_Y, ROI_W, ROI_H = 100, 100, 400, 300
+- Writing a read-only `Frame` raises `PermissionError`; wrappers from `writable(info)` raise
+  `ReferenceError` outside the `with` block.
+- Take `info.get_buffer()` **after** `writable(info)`; an earlier reference forces a copy.
+- Coordinates are frame pixels (roi and letterbox already applied).
+- `FRAME_FLAG_NOT_INFERRED` marks frames skipped by `interval` or a failed inference.
+- User meta from Python is bytes only (use `pickle.dumps` for objects).
 
-    buffer = info.get_buffer()
-    frame_meta = pydxs.DXFrameMeta.from_buffer(buffer)
-    if frame_meta:
-        for obj in frame_meta.objects:
-            cx = obj.x + obj.w / 2
-            cy = obj.y + obj.h / 2
-            if (ROI_X <= cx <= ROI_X + ROI_W and
-                ROI_Y <= cy <= ROI_Y + ROI_H):
-                print(f"Object in ROI: {obj.label} at ({obj.x:.0f},{obj.y:.0f})")
-    return Gst.PadProbeReturn.OK
-```
+## User .so interfaces (C)
 
-## Installation
+| Purpose | Header | Element property |
+|---|---|---|
+| Postprocess | `dxpp/dxpp_postproc.h` (entry `dxpp_postproc_entry`) | `dxinfer library-file-path` |
+| Preprocess | `dxstream/dxs_preproc.h` | `dxinfer preprocess-library-file-path` |
+| Message conversion | `dxstream/dxs_msgconv.h` | `dxmsgconv library-file-path` |
 
-```bash
-cd bindings/python/pydxs
-pip install -e .
-```
-
-## Compatibility
-
-- Requires GStreamer 1.14+
-- Python 3.8+
-- pydxs is built from C++ bindings via pybind11
-- Must have dx_stream GStreamer plugin installed
+3.x user libraries (`function-name`, JSON configs) must be ported to these 4.0 headers and rebuilt.
+See `docs/source/docs/04_Writing_Your_Own_Application.md` (internal repository only) for examples.

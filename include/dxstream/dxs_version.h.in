@@ -1,0 +1,19 @@
+#pragma once
+#include <dxstream/dxs_export.h>
+
+/* version the application was built against */
+#define DXS_VERSION_MAJOR @MAJOR@
+#define DXS_VERSION_MINOR @MINOR@
+#define DXS_VERSION_PATCH @PATCH@
+#define DXS_VERSION "@VERSION@"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* version of the loaded libdxstream, e.g. "4.0.0" */
+DXS_API const char *dxs_version(void) DXS_NOEXCEPT;
+
+#ifdef __cplusplus
+}
+#endif

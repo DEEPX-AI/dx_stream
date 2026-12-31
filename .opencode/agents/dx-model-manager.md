@@ -21,91 +21,46 @@ Manages .dxnn model files for dx_stream GStreamer pipelines.
 
 ### 1. Query Models
 
-Read `model_list.json` at the dx_stream root to list available models:
+The example model list is `MODELS` in `examples/setup.sh` (no `model_list.json` in 4.0).
+Full reference: `.deepx/toolsets/model-registry.md`.
 
-```json
-{
-    "version": "2_4_0",
-    "models": [
-        "efficientnet-lite0_256x256.dxnn",
-        "scrfd-500m_640x640.dxnn",
-        "yolov5-s_640x640_ppu.dxnn",
-        "yolov5-s-face_640x640.dxnn",
-        "yolo26-n_640x640.dxnn",
-        "yolo26-n-pose_640x640.dxnn",
-        "yolo26-n-seg_640x640.dxnn",
-        "yolov5-s_640x640.dxnn",
-        "yolov7_640x640.dxnn",
-        "yolov8-n_640x640.dxnn",
-        "yolov9-s_640x640.dxnn",
-        "yolox-s_640x640.dxnn",
-        "yolo11-n_640x640.dxnn",
-        "yolov8-m-pose_640x640.dxnn"
-    ]
-}
-```
-
-**Model-to-Task Mapping:**
-
-| Model | Task | Postprocess Library |
-|---|---|---|
-| EfficientNet_Lite0 | Classification | libpostprocess_object_class.so |
-| SCRFD500M | Face Detection | libpostprocess_scrfd500m.so |
-| YoloV5S_PPU | Object Detection | libpostprocess_ppu.so |
-| YOLOv5s_Face | Face Detection | libpostprocess_yolov5s_face.so |
-| yolo26n | Object Detection | libpostprocess_yolo26od.so |
-| yolo26n-pose | Pose Estimation | libpostprocess_yolo26pose.so |
-| yolo26n-seg | Semantic Segmentation | libpostprocess_yolo26seg.so |
-| YoloV5S | Object Detection | libpostprocess_yolov5s_6.so |
-| YoloV7 | Object Detection | libpostprocess_yolov7.so |
-| YoloV8N | Object Detection | libpostprocess_yolov8n.so |
-| YoloV9S | Object Detection | libpostprocess_yolov9s.so |
-| YoloXS | Object Detection | libpostprocess_yoloxs.so |
-| YOLOV11N | Object Detection | libpostprocess_yolov11.so |
-| yolov8m_pose | Pose Estimation | libpostprocess_yolov8m_pose.so |
+| Task | Model file | `library-file-path` | `postprocess-params` | Other `dxinfer` properties |
+|---|---|---|---|---|
+| Object Detection | `ssd-mobilenetv2-lite_300x300.dxnn` | `libdxpp_det_rows.so` | `labels=voc` | `keep-ratio=false` |
+| Face Detection | `ulfgfd-rfb_240x320.dxnn` | `libdxpp_det_rows.so` | `labels=<face>,score_threshold=0.5,nms_threshold=0.3` | `keep-ratio=false color-format=bgr` |
+| Pose Estimation | `centerpose_repvgg-a0_416x416.dxnn` | `libdxpp_pose_center.so` | | `pad-value=0` |
+| Instance Segmentation | `yolact_regnet-x800mf_512x512.dxnn` | `libdxpp_inst_proto.so` | `labels=coco` | `pad-value=114` |
+| Semantic Segmentation | `deeplabv3plus_mobilenetv2_512x512.dxnn` | `libdxpp_seg_map.so` | | `keep-ratio=false` |
+| Depth Estimation | `fastdepth_224x224.dxnn` | `libdxpp_depth_map.so` | | `keep-ratio=false color-format=bgr` |
+| Classification | `mobilenetv1_224x224.dxnn` | `libdxpp_cls_topk.so` | `labels=imagenet` | `keep-ratio=false` |
 
 ### 2. Download Models
 
-Models are downloaded via the `setup.sh` script at the dx_stream root:
-
 ```bash
-# Download a specific model
-./setup.sh --model="yolov8-n_640x640.dxnn"
-
-# Download all models
-./setup.sh
+examples/setup.sh            # all example models + sample videos
+examples/setup.sh --force    # download again
 ```
 
-Models are stored in `dx_stream/samples/models/`.
+Models are stored in `examples/assets/models/`.
 
 ### 3. Validate Model for Pipeline
 
-Check that a .dxnn file exists and is compatible:
-
 ```bash
 # Verify model file exists
-ls -la dx_stream/samples/models/<ModelName>.dxnn
+ls -la examples/assets/models/<model>.dxnn
 
 # Verify matching postprocess library exists
-ls -la /usr/local/share/gstdxstream/lib/libpostprocess_<name>.so
+ls -la /opt/deepx/stream/lib/dxpp/libdxpp_<name>.so
 ```
 
 ## Pipeline Integration
 
 When providing model info to the pipeline builder, include:
 - `model-path`: Absolute path to the .dxnn file
-- `library-file-path`: Absolute path to the matching postprocess .so
-- `function-name`: Typically `PostProcess` (entry point in the .so)
-- `resize-width` / `resize-height`: Model input dimensions (model-specific)
+- `library-file-path`: dxpp library name (or absolute user .so path)
+- `postprocess-params`: e.g. `labels=voc`
+- Other `dxinfer` properties from the table (`keep-ratio`, `color-format`, `pad-value`).
+  The input size comes from the model itself; there are no `resize-width`/`resize-height`.
 
-## Common Model Input Dimensions
-
-| Model | Width | Height |
-|---|---|---|
-| yolo26n, yolo26n-pose, yolo26n-seg | 640 | 640 |
-| YoloV5S, YoloV5S_PPU, YoloV7, YoloV8N, YoloV9S | 640 | 640 |
-| YoloXS, YOLOV11N | 640 | 640 |
-| SCRFD500M | 640 | 640 |
-| YOLOv5s_Face | 640 | 640 |
-| EfficientNet_Lite0 | 224 | 224 |
-| yolov8m_pose | 640 | 640 |
+Models outside the table (e.g. YOLO family) need a user postprocess .so
+(`dxpp_postproc_entry()`, `docs/source/docs/04_Writing_Your_Own_Application.md`, internal repository only).

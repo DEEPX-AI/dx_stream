@@ -18,96 +18,90 @@
 
 DX-STREAM is the GStreamer plugin of the DXNN® SDK. It runs `.dxnn` models from
 [DX-ModelZoo](https://developer.deepx.ai/modelzoo/) or [DX-COM](https://github.com/DEEPX-AI/dx-compiler) on a
-DEEPX NPU through [DX-RT](https://github.com/DEEPX-AI/dx_rt), inside a standard `gst-launch-1.0` pipeline. Most
-models need only element properties and JSON config files; custom libraries cover the rest. It is part of
-[DX-Runtime](https://github.com/DEEPX-AI/dx-runtime), the target-side bundle of
-[DX-AllSuite](https://github.com/DEEPX-AI/dx-all-suite), which keeps the SDK component versions aligned.
+DEEPX NPU through [DX-RT](https://github.com/DEEPX-AI/dx_rt) or on the DX-H1 V-NPU, inside a standard
+`gst-launch-1.0` pipeline. Most models need only element properties and a built-in post-processing library;
+custom libraries cover the rest.
 
-- **Pre-process → infer → post-process as elements** — `dxpreprocess`, `dxinfer` and `dxpostprocess`, plus tracking (`dxtracker`), overlay (`dxosd`), rate control, scaling and color conversion.
+> **4.0 is not compatible with 3.x.** Elements, properties, the metadata API and the install layout changed →
+> [Migration Guide](docs/source/docs/Migration_Guide.md), [Release Notes](./RELEASE_NOTES.md).
+
+- **One inference element** — `dxinfer` does pre-processing, inference and post-processing; plus tracking (`dxtracker`), overlay (`dxosd`), scaling (`dxscale`) and color conversion (`dxconvert`).
 - **Multi-stream** — `dxinputselector` and `dxoutputselector` run many streams, even with different resolutions, through one inference chain.
 - **Secondary inference** — cascade models on detected objects in the same pipeline.
-- **Messaging** — `dxmsgconv` and `dxmsgbroker` send results to MQTT or Kafka.
-- **Custom libraries** — plug your own pre-processing, post-processing and message conversion into the pipeline.
+- **Messaging** — `dxmsgconv` (built-in JSON) and `dxmsgbroker` send results to MQTT or Kafka.
+- **C API and custom libraries** — read results in your application (C or Python), and plug in your own pre-processing, post-processing and message conversion.
 
 ## What You Need
 
 | | |
 |---|---|
 | **Arch** | x86_64, aarch64 |
-| **OS** | Ubuntu 20.04 / 22.04 / 24.04 / 26.04 LTS, Debian 12 / 13, Windows 10 22H2 or later (x64) |
-| **Memory** | 8 GB RAM (16 GB recommended), 4 GB free disk |
-| **NPU** | DX-M1, DX-M1M or DX-H1 Quattro |
-| **DX-RT** | v3.5.0 or later, with NPU driver v2.7.0+ |
-| **Libraries** | GStreamer 1.16.3+, OpenCV 4.2.0+ (`install.sh` installs both) |
+| **OS** | Debian package: Ubuntu 20.04 / 22.04 (amd64, arm64). Source build also verified on Ubuntu 24.04 and Debian 13 (amd64). Windows x64 |
+| **Memory** | 8 GB RAM (16 GB recommended) |
+| **Inference** | DX-RT (`dxrt-v2`) with the NPU driver, and/or DX-VNPU (`libdxvnpu`); installed separately |
+| **Libraries** | GStreamer 1.16 or later (installed with the package) |
 
 ## Quick Start
 
-Install the NPU driver and DX-RT first (see [DX-RT](https://github.com/DEEPX-AI/dx_rt)). Then build DX-STREAM
-and run the interactive demo:
+Install the NPU driver and DX-RT (or DX-VNPU) first. Then install the package from the release page and run the demo
+from the source repository:
 
 ```bash
-git clone https://github.com/DEEPX-AI/dx_stream.git
-cd dx_stream
-./install.sh                   # GStreamer, OpenCV and other dependencies
-./build.sh                     # build and install the plugin to /usr/local
-source ~/.bashrc
-gst-inspect-1.0 dxstream       # lists dxpreprocess, dxinfer, dxpostprocess, ...
+sudo apt install ./dxstream_*_$(dpkg --print-architecture).deb
+gst-inspect-1.0 dxstream       # dxinfer, dxtracker, dxosd, ...
+git clone https://github.com/DEEPX-AI/dx_stream.git && cd dx_stream/examples
 ./setup.sh                     # sample models and videos
 ./run_demo.sh                  # pick a demo from the menu
 ```
 
-`run_demo.sh` offers demos for object detection (YOLO26n, YOLOv5s with PPU), face detection, pose, instance
-segmentation, depth, multi-object tracking, multi-channel detection (file and RTSP) and a multi-model cascade.
-With no input, it runs the first demo after a short timeout.
+`run_demo.sh` offers object detection, face detection, pose, instance segmentation, semantic segmentation,
+depth, classification and multi-channel detection (files and RTSP). With no input, it runs the first demo after
+10 seconds. `./run_demo.sh det --print` prints the pipeline it runs.
 
-If `gst-inspect-1.0 dxstream` reports "No such element or plugin", clear the cache with
-`rm -rf ~/.cache/gstreamer-1.0/` and try again.
+To build from source instead:
+
+```bash
+scripts/install_build_deps.sh && scripts/install_runtime_deps.sh
+scripts/build.sh --install
+```
 
 ## Write a Pipeline
 
-From the `dx_stream` folder, after `./setup.sh`, this runs YOLOv5s with PPU on a sample video:
-
 ```bash
-gst-launch-1.0 urisourcebin uri=file://$PWD/dx_stream/samples/videos/boat.mp4 ! decodebin ! queue ! \
-    dxpreprocess config-file-path=dx_stream/configs/YoloV5S_PPU/preprocess_config.json ! queue ! \
-    dxinfer config-file-path=dx_stream/configs/YoloV5S_PPU/inference_config.json ! queue ! \
-    dxpostprocess config-file-path=dx_stream/configs/YoloV5S_PPU/postprocess_config.json ! queue ! \
-    dxosd ! videoconvert ! fpsdisplaysink sync=false
+gst-launch-1.0 filesrc location=video.mp4 ! decodebin ! videoconvert ! video/x-raw,format=NV12 ! \
+    dxinfer model-path=examples/assets/models/ssd-mobilenetv2-lite_300x300.dxnn keep-ratio=false \
+            library-file-path=libdxpp_det_rows.so postprocess-params=labels=voc ! \
+    dxtracker ! dxosd ! videoconvert ! autovideosink sync=false
 ```
 
-Each demo is a script under `dx_stream/pipelines/` that you can copy and change:
+| Pipeline | Guide |
+|---|---|
+| Single stream, tracking | [Single Stream](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/05_01_Single-Stream/) |
+| Multi stream, RTSP | [Multi Stream](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/05_02_Multi-Stream/) |
+| Secondary inference | [Secondary Inference](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/05_03_Secondary-Inference/) |
+| Message broker | [MsgBroker](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/05_04_MsgBroker/) |
 
-| Pipeline | Script | Guide |
-|---|---|---|
-| Single stream | `single_network/object_detection/run_YoloV5S_PPU.sh` | [Single Stream](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/05_01_Single-Stream/) |
-| Tracking | `tracking/run_multi_object_tracker.sh` | [Single Stream](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/05_01_Single-Stream/) |
-| Multi stream | `multi_stream/run_multi_stream_selector.sh` | [Multi Stream](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/05_02_Multi-Stream/) |
-| Secondary inference | `secondary_mode/run_secondary_mode.sh` | [Secondary Inference](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/05_03_Secondary-Inference/) |
-| Message broker | `broker/run_dxmsgbroker_mqtt.sh`, `run_dxmsgbroker_kafka.sh` | [MsgBroker](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/05_04_MsgBroker/) |
-
-To use your own model or post-processing → [Writing Your Own Application](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/Writing_Your_Own_Application/)
+To use your own model, post-processing or read results in your application → [Writing Your Own Application](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/Writing_Your_Own_Application/)
 
 <details>
 <summary><b>Elements</b></summary>
 
 | Element | Role |
 |---|---|
-| [DxPreprocess](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_01_DxPreprocess/) | Pre-processes frames for inference |
-| [DxInfer](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_02_DxInfer/) | Runs the model on the NPU |
-| [DxPostprocess](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_03_DxPostprocess/) | Decodes the model output |
+| [DxInfer](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_02_DxInfer/) | Pre-processes, runs the model on the NPU, decodes the output |
 | [DxTracker](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_04_DxTracker/) | Tracks objects across frames |
 | [DxOsd](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_05_DxOsd/) | Draws results on frames |
 | [DxGather](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_06_DxGather/) | Merges branches of one stream |
-| [DxInputSelector](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_07_DxInputSelector/) | Merges input streams by PTS |
+| [DxInputSelector](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_07_DxInputSelector/) | Merges input streams |
 | [DxOutputSelector](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_08_DxOutputSelector/) | Splits results back per stream |
-| [DxRate](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_09_DxRate/) | Controls the frame rate |
 | [DxMsgConv](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_10_DxMsgConv/) | Converts results to messages |
 | [DxMsgBroker](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_11_DxMsgBroker/) | Sends messages to a broker |
 | [DxScale](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_12_DxScale/) | Scales frames |
 | [DxConvert](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_13_DxConvert/) | Converts color formats |
-| [DxVnpuDec](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_14_DxVnpuDec/) | Decode video on the DX-H1 V-NPU |
-| [DxVnpuEnc](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_15_DxVnpuEnc/) | Encode video on the DX-H1 V-NPU |
+| [DxVnpuDec](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_14_DxVnpuDec/) | Decodes video on the DX-H1 V-NPU |
+| [DxVnpuEnc](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_15_DxVnpuEnc/) | Encodes video on the DX-H1 V-NPU |
 
+`DxPreprocess`, `DxPostprocess`, `DxRate` and `DxVnpuOverlay` of 3.x were removed.
 Multi-stream pipelines use the `application/x-dxvideoraw` caps between the selectors →
 [Multi-Stream Domain](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/03_00_Multi_Stream_Domain/)
 
@@ -117,27 +111,27 @@ Multi-stream pipelines use the `application/x-dxvideoraw` caps between the selec
 <summary><b>Build Options</b></summary>
 
 ```bash
-./build.sh --prefix=./install      # install somewhere else (adds the paths to ~/.bashrc)
-./build.sh --type=debug            # debug symbols
-./build.sh --clean                 # rebuild from scratch
-./build.sh --help                  # all options
-./uninstall.sh                     # remove DX-STREAM, its ~/.bashrc entries and the sample assets
+scripts/build.sh                   # configure and compile in build/
+scripts/build.sh --debug           # debug build in build-debug/
+scripts/build.sh --clean           # rebuild from scratch
+scripts/build.sh --test            # unit tests
+scripts/build.sh -Dvnpu=disabled   # meson options: dxrt, vnpu, gles, rga
+scripts/build.sh --install         # install to /opt/deepx/stream and the GStreamer plugin dir
+scripts/build.sh --uninstall       # remove what --install installed
 ```
-
-`./install.sh --wo-gst` / `--wo-opencv` skip GStreamer or OpenCV if you already have compatible versions.
 
 Details → [Installation](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/DX-STREAM_Installation/)
 
 </details>
 
 <details>
-<summary><b>Install on Windows, Orange Pi 5 Plus</b></summary>
+<summary><b>Windows, arm64 boards</b></summary>
 
-On Windows 10 22H2 or later (x64), install Visual Studio 2022, Git, Python 3.8–3.14, GStreamer MSVC 1.16.3+ and the DEEPX SDK,
-then run `install.bat`, `build.bat`, `setup.bat` and `run_demo.bat` from `cmd.exe` →
+Windows x64: MSI package, or build with Visual Studio 2022 →
 [Build on Windows](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/Appendix_Build_on_Windows/)
 
-Orange Pi 5 Plus → [Build on Orange Pi 5 Plus](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/Appendix_Build_on_OrangePi5Plus/)
+Rock 5B+, Orange Pi 5 Plus → [arm64 Boards](docs/source/docs/Appendix_Build_on_arm64.md)
+(on Ubuntu 20.04 arm64, VNPU needs a `libdxvnpu` rebuilt for 20.04)
 
 </details>
 
@@ -151,8 +145,8 @@ Orange Pi 5 Plus → [Build on Orange Pi 5 Plus](https://developer.deepx.ai/tech
 
 See [LICENSE](./LICENSE) for terms of use.
 
-The sample models are for evaluation and development only, not for commercial deployment. Most are under
-AGPL-3.0, GPL-3.0 or non-commercial research licenses →
+The demo models in `examples/` come from MIT-licensed upstream projects (see `examples/README.md`). Check the
+license of every model you deploy →
 [Third-Party Sample Model Licenses](https://developer.deepx.ai/tech-docs/DXNN-SDK/DX-STREAM/Appendix_Third_Party_Model_Licenses/)
 
 Copyright © DEEPX Co., Ltd.

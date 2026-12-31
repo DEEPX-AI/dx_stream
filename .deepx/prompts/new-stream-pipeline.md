@@ -5,7 +5,7 @@ Create a dx_stream GStreamer pipeline for **{vision_task}** using **{model_name}
 ## Parameters
 
 - **Vision Task**: `{vision_task}` (detection | face_detection | pose_estimation | segmentation | classification)
-- **Model**: `{model_name}` (from model_list.json)
+- **Model**: `{model_name}` (example model from `examples/setup.sh`, or a user .dxnn)
 - **Pipeline Type**: `{pipeline_type}` (single_network | multi_stream | tracking)
 - **Input**: `{input_source}` (file path | usb | rtsp://...)
 - **Display**: `{display}` (fpsdisplaysink | fakesink)
@@ -19,15 +19,14 @@ Select the pattern matching `{pipeline_type}`.
 
 Compose the gst-launch-1.0 pipeline string with:
 - Source element matching `{input_source}`
-- DxPreprocess with correct resize dimensions for `{model_name}`
-- DxInfer with model-path
-- DxPostprocess with matching postprocess library
+- `dxinfer` with `model-path`, the matching dxpp `library-file-path` and `postprocess-params`
+  (`.deepx/toolsets/model-registry.md`); preprocessing options as needed (`keep-ratio`, `color-format`)
 - DxTracker if `{pipeline_type}` is tracking
 - Appropriate sink
 
 ### 2. Create Pipeline Script
 
-Create `dx_stream/pipelines/{pipeline_type}/run_{app_name}.sh`:
+Create `dx-agent-dev/<session_id>/run_{app_name}.sh`:
 - Model auto-download logic
 - DISPLAY detection for headless mode
 - Pipeline execution
@@ -47,10 +46,10 @@ If the user needs programmatic control, create `pipeline.py` with:
 gst-inspect-1.0 dxinfer
 
 # Verify model exists
-ls dx_stream/samples/models/{model_name}.dxnn
+ls examples/assets/models/{model_name}.dxnn
 
 # Run pipeline
-bash dx_stream/pipelines/{pipeline_type}/run_{app_name}.sh
+bash dx-agent-dev/<session_id>/run_{app_name}.sh
 ```
 
 ## Deliverables

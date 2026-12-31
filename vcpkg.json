@@ -1,13 +1,10 @@
 {
-  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
-  "name": "dx-stream",
-  "version-string": "1.0.0",
-  "description": "DX-Stream GStreamer plugin dependencies",
+  "$comment": "Windows build dependencies, installed by scripts/install_build_deps.ps1. builtin-baseline pins the port versions (DEC-13); change it on purpose only.",
   "dependencies": [
-    "eigen3",
-    "opencv4",
-    "libyuv",
     "mosquitto",
-    "librdkafka"
-  ]
+    { "name": "librdkafka", "features": ["ssl"] },
+    "eigen3",
+    "nlohmann-json"
+  ],
+  "builtin-baseline": "5ef5ee3dbcee8f02d9714d0559bb158cf04f2a2b"
 }

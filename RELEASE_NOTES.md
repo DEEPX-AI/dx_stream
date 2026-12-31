@@ -1,5 +1,34 @@
 # RELEASE_NOTES
 
+## DX-STREAM v4.0.0 / 2026-12-31
+
+### 1. Changed
+- **Inference element merged**: `dxpreprocess`, `dxinfer` and `dxpostprocess` are merged into a single `dxinfer` that configures pre-processing, inference and post-processing
+    - Secondary inference uses `mode=secondary` instead of `secondary-mode=true`; the backend property is `infer-backend` instead of `backend`
+    - The input size is read from the model; `preprocess-id` is removed
+- **Configuration**: JSON configuration files (`config-file-path`) are removed from all elements; every setting is an element property (including `dxtracker`)
+- **Removed elements**: `dxrate` (use `videorate max-rate=N drop-only=true`) and `dxvnpuoverlay` (use `dxosd`)
+- **DX-RT v2**: The inference runtime is DX-RT v2; `dxrt-v2` 0.2.0 or later is required
+- **Post-processing libraries**: Built-in dxpp post-processing libraries (`libdxpp_<form>.so`) for classification, detection, instance segmentation, pose, semantic segmentation and depth
+    - Custom 3.x pre/post-processing and message conversion libraries must be rebuilt against the new interfaces
+- **API**: The metadata C API is `libdxstream.so.4` (`dxs_*`); the Python module `pydxs` is renamed to `pydxstream`
+- **Message JSON format**: Object box (`startX/startY/endX/endY`), classification results (`attributes`), `inference_id` and other fields changed
+- **dxinputselector**: `max-queue-size` is removed; `latency` sets how long a frame waits for an empty input, and an empty input no longer stops file inputs or preroll
+- **Install layout**: The plugin goes to the system GStreamer plugin directory and everything else to `/opt/deepx/stream`; no environment variables in `~/.bashrc`
+    - Remove the `~/.bashrc` variables and `pydxs` left by 3.x, otherwise they hide 4.0
+    - Windows installs with an MSI; upgrading from v3 is not supported (uninstall v3 first)
+
+### 2. Fixed
+- None
+
+### 3. Added
+- **Message features**: Redis Streams broker (Linux); `sourceId` and `captureTime` fields in messages
+    - The broker no longer fails when it cannot connect at start; it reconnects in the background and queues up to 50 MB while disconnected
+    - `source-id` property per `dxinputselector` input, used as the Kafka message key
+- **Statistics**: `stats` property (processed, dropped, error counts) on the main elements
+
+---
+
 ## DX-STREAM v3.2.1 / 2026-11-27
 
 ### 1. Changed

@@ -9,15 +9,14 @@ WORKDIR := /root/workdir
 # [DRI] ATD
 .PHONY: install_dep build load_test download_models install_test_plugin element_unit_test pipeline_test usermeta_test pydxs_test coverage_test unit_test
 
-# install dependency with dx_stream/extern
-install_dep: 
+install_dep:
 	@echo ">> install dependency"
-	cd .. && ./install.sh
+	cd .. && scripts/install_build_deps.sh && scripts/install_runtime_deps.sh
 
 # build dx_stream
-build: 
+build:
 	@echo ">> start build"
-	cd .. && ./build.sh
+	cd .. && scripts/build.sh --install
 
 load_test:
 	@echo "===== Start DX-Stream Plugin Load Test ====="
@@ -34,11 +33,11 @@ endif
 
 download_models:
 	@echo ">> download models "
-	cd .. && ./setup.sh --force
+	@echo ">> no models needed until tests/ is added"
 
 download_models_in_container:
 	@echo ">> download models in docker container "
-	cd .. && ./setup.sh --force --docker_volume_path="../"
+	@echo ">> no models needed until tests/ is added"
 
 install_test_plugin:
 	@echo ">> install_test_plugin is deprecated and no longer required (kept for backward compatibility)"
@@ -86,7 +85,7 @@ pydxs_test:
 
 coverage_test:
 	@echo "===== Running DX-Stream Coverage Tests ====="
-	@cd ../test && bash run_coverage.sh; \
+	@cd .. && scripts/internal/sonar.sh; \
 	if [ $$? -eq 0 ]; then \
 		echo "[SUCCESS] Coverage tests completed!"; \
 	else \
@@ -99,7 +98,7 @@ unit_test:
 	@echo "  DX-STREAM COMPREHENSIVE UNIT TESTS"
 	@echo "========================================="
 	@echo ""
-	@cd ../test && bash run_all.sh; \
+	@cd .. && scripts/build.sh --test; \
 	if [ $$? -eq 0 ]; then \
 		echo ""; \
 		echo "========================================="; \

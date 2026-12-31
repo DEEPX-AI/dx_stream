@@ -1,8 +1,0 @@
-option('with_dxv3', type: 'feature', value: 'disabled',
-       description: 'Build DX V3 hardware backend (requires dxdsp)')
-option('with_dxvnpu', type: 'feature', value: 'disabled',
-       description: 'Build DX VNPU hardware backend (requires dxvnpu)')
-option('with_rkrga', type: 'feature', value: 'auto',
-       description: 'Build RK RGA hardware backend (requires librga)')
-option('with_gles', type: 'feature', value: 'auto',
-       description: 'Build OpenGL ES 3.0 (EGL dma-buf) hardware backend (auto: ARM hosts only)')

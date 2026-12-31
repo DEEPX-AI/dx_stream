@@ -1,0 +1,46 @@
+<!-- DX-Stream MSI (WiX 5). Built by scripts\internal\package.ps1, which generates the DxsFiles group. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="DX-Stream" Manufacturer="DEEPX Ltd." Version="$(var.Version)"
+           UpgradeCode="C511068B-D6B6-491B-88F2-5D40364AC6EB" Scope="perMachine">
+    <!-- afterInstallExecute: the new files go in first, so cfg files the user edited stay (FR-076) -->
+    <MajorUpgrade Schedule="afterInstallExecute" DowngradeErrorMessage="A newer DX-Stream is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="GSTDIR">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\GStreamer1.0\x86_64" Name="InstallDir" Type="raw" Bitness="always64" />
+    </Property>
+    <!-- "#44" style DWORD; VS2022 (v143) needs minor >= 30, always two digits -->
+    <Property Id="VCMINOR">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" Name="Minor" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR GSTDIR OR %GSTREAMER_1_0_ROOT_MSVC_X86_64"
+            Message="GStreamer MSVC x86_64 1.16.3 or later is not installed. Install the GStreamer runtime MSI from https://gstreamer.freedesktop.org/download/ first." />
+    <Launch Condition='Installed OR VCMINOR &gt;= "#30"'
+            Message="The Microsoft Visual C++ 2015-2022 x64 redistributable is not installed. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe first." />
+
+    <!-- a user GST_PLUGIN_PATH replaces the system one we set (only Path is joined): warn at the end (DEC-13) -->
+    <Property Id="USERGSTPLUGINPATH" Secure="yes">
+      <RegistrySearch Root="HKCU" Key="Environment" Name="GST_PLUGIN_PATH" Type="raw" />
+    </Property>
+    <!-- with /qn the warning goes to the log only -->
+    <CustomAction Id="WarnUserGstPluginPath" Script="jscript" ScriptSourceFile="$(sys.SOURCEFILEDIR)warn_user_gst_plugin_path.js" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="WarnUserGstPluginPath" After="InstallFinalize" Condition='USERGSTPLUGINPATH AND NOT REMOVE~="ALL"' />
+    </InstallExecuteSequence>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="DEEPXDIR" Name="DEEPX">
+        <Directory Id="INSTALLFOLDER" Name="DX-Stream" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main">
+      <ComponentGroupRef Id="DxsFiles" />
+      <Component Id="Env" Directory="INSTALLFOLDER">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\DEEPX\DX-Stream" Name="InstallDir" Value="[INSTALLFOLDER]" Type="string" KeyPath="yes" />
+        <Environment Id="GstPluginPath" Name="GST_PLUGIN_PATH" Value="[INSTALLFOLDER]lib\gstreamer-1.0" Part="last" Action="set" System="yes" />
+        <Environment Id="Path" Name="PATH" Value="[INSTALLFOLDER]bin" Part="last" Action="set" System="yes" />
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

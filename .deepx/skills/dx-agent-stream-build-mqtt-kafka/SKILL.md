@@ -10,7 +10,7 @@ description: Build MQTT/Kafka broker application
 ## Overview
 
 Build a dx_stream pipeline that publishes inference results to an external message
-broker (Kafka or MQTT) using the DxMsgConv and DxMsgBroker elements.
+broker (Kafka or MQTT) using the `dxmsgconv` and `dxmsgbroker` elements.
 
 ## Output Isolation (MUST FOLLOW)
 
@@ -27,10 +27,9 @@ dx-agent-dev/<YYYYMMDD-HHMMSS>_<model>_broker/
 ├── run_mqtt_publisher.sh # MQTT publisher pipeline script
 ├── kafka_consumer.py     # Python Kafka consumer (optional)
 ├── mqtt_subscriber.py    # Python MQTT subscriber (optional)
-└── config/               # Broker-specific configs
+└── config/               # Optional broker configs (copy of /etc/dxstream/broker_*.cfg)
     ├── broker_kafka.cfg
-    ├── broker_mqtt.cfg
-    └── msgconv_config.json
+    └── broker_mqtt.cfg
 ```
 
 ### session.json Template
@@ -65,15 +64,16 @@ provide the topic name and broker address.
 ## Pipeline Pattern
 
 ```
-source → dxpreprocess → queue → dxinfer → queue → dxpostprocess → queue →
-    dxmsgconv → queue → dxmsgbroker
+source → decodebin → dxinfer [→ dxtracker] → dxmsgconv → dxmsgbroker
 ```
 
 Key points:
-- DxMsgConv MUST precede DxMsgBroker (converts metadata to JSON)
-- DxMsgBroker is a terminal element (no src pad)
-- No DxOsd or display sink needed (headless broker pipeline)
-- Use `-e` flag with gst-launch-1.0 for clean EOS handling
+- `dxmsgconv` MUST precede `dxmsgbroker` (converts metadata to JSON)
+- `dxmsgbroker` is a terminal element (no src pad)
+- No `dxosd` or display sink needed (headless broker pipeline)
+- Use `-e` flag with gst-launch-1.0 for clean EOS handling (pending messages are sent for up to 10 s)
+- `conn-info` (`host:port`) and `topic` are required; `config` is optional
+- Needs `libmosquitto1` (MQTT) or `librdkafka1` (Kafka)
 
 ---
 
@@ -87,14 +87,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DX_STREAM_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-SRC_DIR="$DX_STREAM_ROOT/dx_stream"
+ASSETS="$DX_STREAM_ROOT/examples/assets"
 
 # Model auto-download
-MODEL_NAME="yolov5-s_640x640_ppu.dxnn"
-MODEL_PATH="$SRC_DIR/samples/models/$MODEL_NAME"
+MODEL_NAME="ssd-mobilenetv2-lite_300x300.dxnn"
+MODEL_PATH="$ASSETS/models/$MODEL_NAME"
 if [ ! -f "$MODEL_PATH" ]; then
     echo "[INFO] $MODEL_NAME not found. Downloading..."
-    (cd "$DX_STREAM_ROOT" && ./setup.sh --model="$MODEL_NAME")
+    "$DX_STREAM_ROOT/examples/setup.sh"
     if [ ! -f "$MODEL_PATH" ]; then
         echo "[ERROR] Failed to download $MODEL_NAME"
         exit 1
@@ -105,20 +105,16 @@ fi
 KAFKA_BROKER="${KAFKA_BROKER:-localhost:9092}"
 KAFKA_TOPIC="${KAFKA_TOPIC:-detections}"
 
-INPUT_VIDEO="${1:-$SRC_DIR/samples/videos/boat.mp4}"
+INPUT_VIDEO="${1:-$ASSETS/videos/cctv-city-road.mov}"
 
 gst-launch-1.0 -e \
-    urisourcebin uri=file://$INPUT_VIDEO ! decodebin ! \
-    dxpreprocess config-file-path=$SRC_DIR/configs/YoloV5S_PPU/preprocess_config.json ! \
-    queue ! \
-    dxinfer config-file-path=$SRC_DIR/configs/YoloV5S_PPU/inference_config.json ! \
-    queue ! \
-    dxpostprocess config-file-path=$SRC_DIR/configs/YoloV5S_PPU/postprocess_config.json ! \
-    queue ! \
-    dxmsgconv config-file-path=$SRC_DIR/configs/msgconv_config.json ! \
-    queue ! \
+    filesrc location="$INPUT_VIDEO" ! decodebin ! \
+    dxinfer model-path="$MODEL_PATH" keep-ratio=false \
+        library-file-path=libdxpp_det_rows.so postprocess-params=labels=voc ! \
+    dxtracker ! \
+    dxmsgconv ! \
     dxmsgbroker broker-name=kafka conn-info=$KAFKA_BROKER topic=$KAFKA_TOPIC \
-        config=$SRC_DIR/configs/broker_kafka.cfg
+        config=/etc/dxstream/broker_kafka.cfg
 ```
 
 ### Python Kafka Consumer
@@ -161,16 +157,18 @@ def main():
     logger.info("Listening for messages...")
     for message in consumer:
         data = message.value
-        timestamp = data.get('timestamp', 'N/A')
         objects = data.get('objects', [])
 
-        logger.info("Frame timestamp=%s, detections=%d", timestamp, len(objects))
-        for obj in objects:
-            logger.info("  class=%s confidence=%.2f bbox=(%.0f,%.0f,%.0f,%.0f)",
-                        obj.get('label', 'unknown'),
-                        obj.get('confidence', 0),
-                        obj.get('x', 0), obj.get('y', 0),
-                        obj.get('w', 0), obj.get('h', 0))
+        logger.info("stream=%s seq=%s detections=%d",
+                    data.get('streamId'), data.get('seqId'), len(objects))
+        for item in objects:
+            obj = item.get('object', {})
+            box = obj.get('box', {})
+            logger.info("  %s conf=%.2f track=%s box=(%.0f,%.0f,%.0f,%.0f)",
+                        obj.get('name', obj.get('label_id')),
+                        obj.get('confidence', 0), obj.get('track_id'),
+                        box.get('startX', 0), box.get('startY', 0),
+                        box.get('endX', 0), box.get('endY', 0))
 
 
 if __name__ == '__main__':
@@ -192,14 +190,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DX_STREAM_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-SRC_DIR="$DX_STREAM_ROOT/dx_stream"
+ASSETS="$DX_STREAM_ROOT/examples/assets"
 
 # Model auto-download
-MODEL_NAME="yolov5-s_640x640_ppu.dxnn"
-MODEL_PATH="$SRC_DIR/samples/models/$MODEL_NAME"
+MODEL_NAME="ssd-mobilenetv2-lite_300x300.dxnn"
+MODEL_PATH="$ASSETS/models/$MODEL_NAME"
 if [ ! -f "$MODEL_PATH" ]; then
     echo "[INFO] $MODEL_NAME not found. Downloading..."
-    (cd "$DX_STREAM_ROOT" && ./setup.sh --model="$MODEL_NAME")
+    "$DX_STREAM_ROOT/examples/setup.sh"
     if [ ! -f "$MODEL_PATH" ]; then
         echo "[ERROR] Failed to download $MODEL_NAME"
         exit 1
@@ -210,18 +208,14 @@ fi
 MQTT_BROKER="${MQTT_BROKER:-localhost:1883}"
 MQTT_TOPIC="${MQTT_TOPIC:-detections}"
 
-INPUT_VIDEO="${1:-$SRC_DIR/samples/videos/boat.mp4}"
+INPUT_VIDEO="${1:-$ASSETS/videos/cctv-city-road.mov}"
 
 gst-launch-1.0 -e \
-    urisourcebin uri=file://$INPUT_VIDEO ! decodebin ! \
-    dxpreprocess config-file-path=$SRC_DIR/configs/YoloV5S_PPU/preprocess_config.json ! \
-    queue ! \
-    dxinfer config-file-path=$SRC_DIR/configs/YoloV5S_PPU/inference_config.json ! \
-    queue ! \
-    dxpostprocess config-file-path=$SRC_DIR/configs/YoloV5S_PPU/postprocess_config.json ! \
-    queue ! \
-    dxmsgconv config-file-path=$SRC_DIR/configs/msgconv_config.json ! \
-    queue ! \
+    filesrc location="$INPUT_VIDEO" ! decodebin ! \
+    dxinfer model-path="$MODEL_PATH" keep-ratio=false \
+        library-file-path=libdxpp_det_rows.so postprocess-params=labels=voc ! \
+    dxtracker ! \
+    dxmsgconv ! \
     dxmsgbroker broker-name=mqtt conn-info=$MQTT_BROKER topic=$MQTT_TOPIC
 ```
 
@@ -252,16 +246,18 @@ def on_connect(client, userdata, flags, rc):
 def on_message(client, userdata, msg):
     try:
         data = json.loads(msg.payload.decode('utf-8'))
-        timestamp = data.get('timestamp', 'N/A')
         objects = data.get('objects', [])
 
-        logger.info("Frame timestamp=%s, detections=%d", timestamp, len(objects))
-        for obj in objects:
-            logger.info("  class=%s confidence=%.2f bbox=(%.0f,%.0f,%.0f,%.0f)",
-                        obj.get('label', 'unknown'),
-                        obj.get('confidence', 0),
-                        obj.get('x', 0), obj.get('y', 0),
-                        obj.get('w', 0), obj.get('h', 0))
+        logger.info("stream=%s seq=%s detections=%d",
+                    data.get('streamId'), data.get('seqId'), len(objects))
+        for item in objects:
+            obj = item.get('object', {})
+            box = obj.get('box', {})
+            logger.info("  %s conf=%.2f track=%s box=(%.0f,%.0f,%.0f,%.0f)",
+                        obj.get('name', obj.get('label_id')),
+                        obj.get('confidence', 0), obj.get('track_id'),
+                        box.get('startX', 0), box.get('startY', 0),
+                        box.get('endX', 0), box.get('endY', 0))
     except json.JSONDecodeError as e:
         logger.error("Failed to parse message: %s", e)
 
@@ -297,74 +293,54 @@ if __name__ == '__main__':
 
 ## JSON Message Format
 
-DxMsgConv produces JSON messages with this structure:
+`dxmsgconv` default JSON (one message per frame; full table in `docs/source/docs/Elements/`
+message format section, internal repository only):
 
 ```json
 {
-    "timestamp": 1234567890123,
-    "frame_id": 42,
-    "source": "file:///path/to/video.mp4",
+    "streamId": 0,
+    "seqId": 42,
+    "width": 1920,
+    "height": 1080,
     "objects": [
-        {
-            "class_id": 0,
-            "label": "person",
-            "confidence": 0.92,
-            "x": 100.0,
-            "y": 150.0,
-            "w": 80.0,
-            "h": 200.0,
-            "track_id": -1
-        },
-        {
-            "class_id": 2,
-            "label": "car",
-            "confidence": 0.87,
-            "x": 300.0,
-            "y": 250.0,
-            "w": 150.0,
-            "h": 100.0,
-            "track_id": -1
-        }
-    ]
+        {"object": {"label_id": 14, "track_id": 3, "inference_id": 0, "confidence": 0.92,
+                    "name": "person",
+                    "box": {"startX": 100, "startY": 150, "endX": 180, "endY": 350}}}
+    ],
+    "captureTime": "2026-01-01T00:00:00.000Z"
 }
 ```
 
-Fields are configurable via `msgconv_config.json`.
+- `frameData` (base64 JPEG) only with `dxmsgconv include-frame=true`; `message-interval=N`
+  sends every N-th frame per stream.
+- `captureTime` only when the buffer has a reference timestamp
+  (`rtspsrc add-reference-timestamp-meta=true`, GStreamer 1.22+).
+- A different format needs a user .so (`dxmsgconv library-file-path=... config-file-path=...`,
+  `dxs_msgconv_entry`, `docs/source/docs/04_Writing_Your_Own_Application.md`, internal repository only). There is no `msgconv_config.json`.
 
 ---
 
 ## Configuration Files
 
-### broker_kafka.cfg
+`config` is optional. Templates with every key commented: `/etc/dxstream/broker_mqtt.cfg`
+and `/etc/dxstream/broker_kafka.cfg` (deb; source install:
+`/opt/deepx/stream/etc/dxstream/`). Format is `key = value`; an unknown key is a start error.
 
 ```ini
+# broker_mqtt.cfg (example)
+keepalive = 60
+# username/password need tls_enable = true (or allow_plaintext_auth = true)
+```
+
+```ini
+# broker_kafka.cfg
 [kafka]
-bootstrap.servers=localhost:9092
-compression.type=none
-queue.buffering.max.messages=100000
-batch.num.messages=1
+message.max.bytes = 10485760
 ```
 
-### broker_mqtt.cfg
-
-```ini
-[mqtt]
-client.id=dx-stream-publisher
-clean.session=true
-qos=1
-```
-
-### msgconv_config.json
-
-```json
-{
-    "msg_format": "json",
-    "include_timestamp": true,
-    "include_frame_id": true,
-    "include_source": true,
-    "include_objects": true
-}
-```
+While the broker is down, up to 50 MB (`queue.buffering.max.kbytes = 51200`) is kept and
+sent on reconnect; beyond that new messages are dropped (WARNING at most every 10 s).
+Connection failures are WARNINGs; the pipeline keeps PLAYING and reconnects.
 
 ---
 
